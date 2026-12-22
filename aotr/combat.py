@@ -55,6 +55,7 @@ class Combat:
         self._up = Height()         # how high we are and how fast we fall
         self._ground_said = -99.0, 9999.0  # last certain white number: (time, number)
         self._ground = 0            # pictures in a row that say we stand on the ground
+        self._ground_since = None   # since when they do
         self._beat = None           # open map: what we just used and wait for: {key, at, quiet, popped}
         self._spear = Spear(self.c.get("spear_near", 30), self.c.get("near_seconds", .35))  # our own spear: the left number at the crosshair
         self._idle = 0              # backflips in a row without a spear or a skill in between
@@ -1131,6 +1132,13 @@ class Combat:
         only catch the ground or a tree and pull us down."""
         route, since = self.c["gather_route"], now - self._boosted_at
         every = self.c.get("boost_every_seconds", 2.5)
+        if g["boosts"] and 1.2 < since < every - .2 and now - g.get("looked", -99) > .4:   # never when a boost is due
+            g["looked"] = now
+            self._check_direction(frame, g)
+            now = time.monotonic()
+        if g.get("down", 0) >= 2 and self._gas_ok and g.get("extra", 0) < 3:
+            g["extra"], g["down"] = g.get("extra", 0) + 1, 0
+            return self._boost("on the ground: looking up and boosting", self.c.get("escape_degrees", 65))
         if g["boosts"] == len(route):
             if since > self.c.get("after_last_boost_seconds", 1.0):
                 g.update(stage="flips", flips=0, since_flips=now)
@@ -1138,29 +1146,40 @@ class Combat:
                 self._look_at_pitch(UP_LIMIT)
                 return "gather"
         elif (since > every and self._gas_ok) or since > every + 2.5:
-            if g["boosts"]:
-                self._check_direction(frame)
+            low = g["boosts"] and self._low_over_ground(frame, g)
             self._turn_to(math.radians(route[g["boosts"]]))
             g["boosts"] += 1
             log.save_frame(frame, "boost%d" % g["boosts"], ext="jpg", keep=40)
-            return self._boost("boost %d of %d" % (g["boosts"], len(route)))
+            return self._boost("boost %d of %d%s" % (g["boosts"], len(route), " (low over the ground: steeper)" if low else ""),
+                               self.c.get("low_boost_degrees", 45) if low else None)
         self._walk()
         self.safety.sleep(0.03)
         return "gather"
 
-    def _check_direction(self, frame):
-        """In the air nothing hides the clouds and mountains any more: where do we really look? What follows (_turn_to,
-        _boost) then turns the camera to the right line, should the start have been crooked."""
+    def _low_over_ground(self, frame, g):
+        """Is the fog below us darker than it was higher up? Then the next boost has to bring us up again."""
+        light = vision.fog_light(frame, -math.degrees(self._pitch))
+        if light is None:
+            return False
+        g["light"] = max(light, g.get("light", 0))
+        return light < .8 * g["light"]
+
+    def _check_direction(self, frame, g):
+        """In the air nothing hides the clouds and mountains any more: where do we really look? The next boost then turns
+        the camera to the right line, should the start have been crooked. Done while we glide (it takes about 0.03 s), so
+        no boost ever waits for it: late boosts brought us down to the ground (2026-12-22 13:57)."""
         name = self.c.get("compass")
         seen = compass.get(name).look_up(frame, -math.degrees(self._pitch)) if name else None
         if seen is None:
             return
+        g["down"] = g.get("down", 0) + 1 if seen[3] else 0
         off = seen[0] - self.c.get("start_degrees", 0) - math.degrees(self._yaw), seen[1] - math.degrees(self._pitch)
         if max(abs(off[0]), abs(off[1])) > 1.5:
             self.log.info("  in the air: we look %.0f degrees too far to the %s and %.0f too far %s (%.0f %% sure) -> turning back",
                           abs(off[0]), "right" if off[0] > 0 else "left", abs(off[1]), "down" if off[1] > 0 else "up", 100 * seen[2])
             self._yaw += math.radians(off[0])
             self._pitch += math.radians(off[1])
+        self._low_over_ground(frame, g)     # remember how bright it is up here
 
     def _flips_up(self, g, now):
         """Looking straight down: a double backflip as soon as the gas bar is purple again, gather_flips times."""
@@ -1190,6 +1209,9 @@ class Combat:
             return self._gather_on(frame)
         if self._gas_gone is not None and now - self._gas_gone > 1 and not self._shift_due:
             return self._on_the_ground(frame, spears, now)
+        did = self._off_the_ground(now)
+        if did:
+            return did
         if self._last_ones():
             self._look_below(frame, now)
         if self._hunt or self._hunt_due(now):
@@ -1541,8 +1563,24 @@ class Combat:
         if height is not None:
             self._low = self._low + 1 if height < 60 else 0
             self._ground = self._ground + 1 if height < 25 else 0
+            self._ground_since = (self._ground_since or now) if height < 25 else None
         if self._up.h is not None and self._up.h > 150:
             self._hops = 0
+
+    def _standing(self, now):
+        """Do we stand on the ground? Falling past it takes a tenth of a second, standing there lasts."""
+        return self._ground_since is not None and now - self._ground_since > .2 and now - self._dist_at < .15
+
+    def _off_the_ground(self, now):
+        """A backflip does not lift us from the ground, so look up and boost (the player, 2026-12-22 13:57). None = not
+        needed, or not possible right now."""
+        b = self._beat
+        if not self._standing(now) or not self._gas_ok or now - max(self._boosted_at, self._flipped_at) < 1 \
+                or b is not None and now - b["at"] < self.k.get("float_seconds", {}).get(b["key"], 0):
+            return None
+        self._beat, self._ground_since, self._hops, self._ground = None, None, 0, 0
+        self._let_go_hooks()
+        return self._boost("on the ground (%.0f high): looking up and boosting" % self._dist, self.c.get("escape_degrees", 65))
 
     def _flip_up(self, why):
         """Backflip as soon as the gas bar allows it. From the ground it does not lift us, so boost up instead."""
@@ -1550,12 +1588,15 @@ class Combat:
         if not self._gas_ok or now - self._flipped_at < 1 or now - self._boosted_at < 1:
             self.safety.sleep(0.01)
             return "hover"
+        if self._ground_since is not None and self._dist < 12 and not self._standing(now) and now - self._ground_since < .3:
+            self.safety.sleep(0.01)     # down already: see first if we stand there, then a flip would do nothing
+            return "hover"
         self._low = 0
         self._hops += 1
         self._idle += 1
         where = "?" if self._up.h is None else "%.0f" % self._up.h
-        if self._ground >= 3 or self._hops > 2:
-            self._hops = self._ground = 0
+        if self._ground >= 3 or self._hops > 2 or self._standing(now):
+            self._hops, self._ground, self._ground_since = 0, 0, None
             return self._boost("down on the ground (%s high): up and away" % where, self.c.get("escape_degrees", 65))
         return self._hop("%s (%s high)" % (why, where))
 

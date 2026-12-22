@@ -28,6 +28,8 @@ It only looks at the screen and presses keys and moves the mouse, the way you wo
 
 When Roblox loses the connection it presses Reconnect, selects slot A and goes back into the same mission
 (another slot: `rejoin_slot` in config.json).
+An Outskirts mission that is not done after 4 minutes is restarted: it closes Roblox, opens the game again and goes the
+same way (Settings > Restart a mission after).
 
 ## Updates
 

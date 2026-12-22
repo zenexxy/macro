@@ -80,18 +80,20 @@ class Menu:
         self.lost = None           # since when the connection is gone, until a page of the game is there again
         self.begin()
 
-    def begin(self, out=False):
-        """out = we are out of the mission already (the connection was lost)."""
+    def begin(self, out=False, joining=False):
+        """out = we are out of the mission already (the connection was lost). joining = the game is just being opened."""
         self.started = False       # START was pressed: only the loading of the mission is left
         self.in_menu = out         # LEAVE worked, we are out of the mission
         self.rejoins = 0           # how often Reconnect was pressed in a row
-        self.rejoining = False     # Reconnect was pressed and we are not in the lobby yet: it asks for the slot
+        self.rejoining = joining   # Reconnect was pressed and we are not in the lobby yet: it asks for the slot
         self.slot = None           # where the SELECT button of our slot is
         self.mode_set = None       # the map for which the game mode is chosen
         self.seen, self.unread = None, 0
         self.clicks = {}           # what was clicked how often since the last new page
         self.at = -99.0
         self.began = self.last_new = time.monotonic()
+        if joining:
+            self.lost = self.began
 
     # -- looking -----------------------------------------------------------------
     def _read(self, frame, region):

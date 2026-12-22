@@ -23,12 +23,23 @@ def find_roblox():
     """hwnd of the Roblox player window, or None."""
     if not IS_WINDOWS:
         return None
-    hwnd = user32.FindWindowW(None, "Roblox")
-    return hwnd or None
+    first = hwnd = user32.FindWindowW(None, "Roblox")
+    while hwnd and not user32.IsWindowVisible(hwnd):    # closed ones can live on hidden, with an icon next to the clock
+        hwnd = user32.FindWindowExW(None, wintypes.HWND(hwnd), None, "Roblox")
+    return hwnd or first or None
 
 
 def roblox_in_front(hwnd):
     return IS_WINDOWS and hwnd is not None and user32.GetForegroundWindow() == hwnd
+
+
+def to_front(hwnd):
+    """Bring the window to the front. Windows only allows it right after a key press, so tap Alt first."""
+    user32.keybd_event(0x12, 0, 0, 0)
+    user32.keybd_event(0x12, 0, 2, 0)
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    user32.SetForegroundWindow(hwnd)
 
 
 def client_rect(hwnd):

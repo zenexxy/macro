@@ -1,1 +1,1 @@
-Picks slot A when it joins again, and always starts in the same straight line.
+Restarts a mission after 4 minutes, boosts off the ground, and no more late boosts.

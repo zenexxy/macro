@@ -7,7 +7,8 @@
       "about": "4 boosts straight ahead, 2 double backflips, then: spear or skill, hold the grapple until the spear number is under 30 or gone, backflip, repeat. Camera always straight down.",
       "mission": {
         "map": "OUTSKIRTS",
-        "mode": "SKIRMISH"
+        "mode": "SKIRMISH",
+        "restart_minutes": 4
       },
       "combat": {
         "shift_at_fraction": 0.9,
@@ -25,7 +26,8 @@
       "about": "Climbs over the wall, clears the titans, transforms after the cutscene (HQ part).",
       "mission": {
         "map": "SHIGANSHINA",
-        "mode": "BREACH"
+        "mode": "BREACH",
+        "restart_minutes": 0
       },
       "combat": {
         "shift_at_fraction": 0.6,
@@ -56,6 +58,9 @@
     "rejoin_minutes": 30,
     "rejoin_slot": "A",
     "rejoin_comment": "When Roblox says Disconnected: press Reconnect (again and again for rejoin_minutes), then SELECT under the slot rejoin_slot, PLAY, NO to the tutorial, LOBBY and through the menu into the same mission. It stops instead when you were kicked or logged in on another device.",
+    "restart_minutes": 4,
+    "place_id": 13379208636,
+    "restart_comment": "A mission that is not done after restart_minutes: close Roblox, open the game place_id again, then the same way as after a lost connection. 0 = never. Remembered per macro.",
     "loaded_seconds": 2.0,
     "loaded_comment": "After RETRY: the bars, the gear and the objectives must have been on screen this long before it starts.",
     "reload_seconds": 90
@@ -523,8 +528,9 @@
     "close_skill_height": 125,
     "skill_busy_seconds": 1.2,
     "boost_every_seconds": 2.5,
-    "boost_degrees": 20,
-    "boost_comment": "boost_degrees = how far the camera looks up during the boosts. gather_flips = double backflips after the last boost.",
+    "boost_degrees": 25,
+    "low_boost_degrees": 45,
+    "boost_comment": "boost_degrees = how far the camera looks up during the boosts, low_boost_degrees = the same when we are low over the ground. gather_flips = double backflips after the last boost.",
     "hover": true,
     "hover_comment": "true = open map: stay above the titans and flip up when low. false = fly from titan to titan (Breach).",
     "refill_after_seconds": 10,

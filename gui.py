@@ -55,6 +55,9 @@ ACTIVITY = [(re.compile(p), text, level) for p, text, level in (
     (r"\d+ RETRYs done", "Going back to the menu", ""),
     (r"the connection is gone", "Connection lost, rejoining", "~"),
     (r"menu: back in the game", "Connected again", ""),
+    (r"mission not done after", "Mission took too long, joining again", "~"),
+    (r"this mission takes too long", "Can't restart the mission: Roblox links don't work here", "~"),
+    (r"STOPPED: Roblox did not open", "Stopped: Roblox did not open again", "!"),
     (r"failure \d+/\d+", "Got stuck, trying again", "~"),
     (r"STOPPED: (?:Stop button|stop key pressed)$", "Stopped", ""),
     (r"STOPPED: \d+ failures in a row", "Stopped: got stuck too often", "!"),
@@ -250,13 +253,14 @@ class App:
 
         # -- Settings
         runs = panel(sett, (8, 4))
-        self.runs_var, self.menu_var = tk.IntVar(), tk.IntVar()
+        self.runs_var, self.menu_var, self.long_var = tk.IntVar(), tk.IntVar(), tk.DoubleVar()
         self.difficulty_var = tk.StringVar()
         ttk.Label(runs, text="Difficulty", style="Panel.TLabel").grid(row=0, column=0, sticky="w", pady=3)
         ttk.Combobox(runs, textvariable=self.difficulty_var, state="readonly", width=10,
                      values=[d.title() for d in DIFFICULTIES]).grid(row=0, column=1, sticky="w", padx=8)
         number(runs, 1, "Stop after (runs, 0 = never)", self.runs_var, 0, 10000, 10)
         number(runs, 2, "Back to menu after (retries, 0 = never)", self.menu_var, 0, 1000, 1)
+        number(runs, 3, "Restart a mission after (minutes, 0 = never)", self.long_var, 0, 60, 1)
         save_button(sett)
         tools = panel(sett)
         self.frames_var = tk.BooleanVar()
@@ -376,6 +380,7 @@ class App:
         self.shift_var.set(int(round(self.cfg["combat"]["shift_at_fraction"] * 100)))
         self.runs_var.set(int(self.cfg["mission"]["max_runs"]))
         self.menu_var.set(int(self.cfg["mission"].get("menu_after_retries", 0)))
+        self.long_var.set("%g" % self.cfg["mission"].get("restart_minutes", 0))
         self.difficulty_var.set(str(self.cfg["mission"].get("difficulty", "")).title())
         self.frames_var.set(bool(self.cfg["safety"].get("save_debug_frames", True)))
         self.gather_var.set(bool(self.cfg["combat"].get("gather", True)))
@@ -390,15 +395,16 @@ class App:
             shift = max(10, min(100, int(self.shift_var.get())))
             runs = max(0, int(self.runs_var.get()))
             menu = max(0, int(self.menu_var.get()))
+            minutes = max(0.0, float(self.long_var.get()))
         except (tk.TclError, ValueError):
-            messagebox.showwarning("AOTR Macro", "Please enter whole numbers only.")
+            messagebox.showwarning("AOTR Macro", "Please enter numbers only.")
             return False
         if not rewards.save_link(self.webhook_var.get()):
             messagebox.showwarning("AOTR Macro", "That is not a Discord webhook link.")
             return False
         cfg = config.load()  # re-read: keep any hand edits to config.json
         cfg["combat"]["shift_at_fraction"] = shift / 100
-        mission = {"max_runs": runs, "menu_after_retries": menu, "difficulty": self.difficulty_var.get().upper()}
+        mission = {"max_runs": runs, "menu_after_retries": menu, "restart_minutes": minutes, "difficulty": self.difficulty_var.get().upper()}
         cfg["mission"].update(mission)
         cfg["safety"]["save_debug_frames"] = bool(self.frames_var.get())
         cfg["combat"]["gather"] = bool(self.gather_var.get())

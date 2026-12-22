@@ -9,21 +9,23 @@ import numpy as np
 
 from .calibrate import FOV
 
-PPD = 6.0                       # pixels per degree of the unrolled picture
+PPD = 6.0                       # pixels per degree of the panorama and of the exact measurement (turned)
+FAST = 3.0                      # the same for finding the direction: 10 times as fast and as good as exact
+SMALL = 480                     # so high is the picture made for it
 YAWS, UP, DOWN = 48, 30, 22     # how far it reaches to each side, up and down
-FLYING = 95, 90, 100            # while we fly the game shows more at once than on the ground (field of view, FOV there)
+FLYING = 95, 90, 100, 105, FOV       # while we fly the game shows more at once (field of view); standing on the ground it is FOV
 SEEN = -100, 125                # further to the sides the panoramas have nothing to compare with
 SPAWN = -55, 75                 # that far we may stand turned to the left and right at the start (seen: 32 left to 54 right)
 _grids = {}
 
 
-def _grid(H, W, up, fov):
+def _grid(H, W, up, fov, ppd):
     """Where in the picture each angle is, when the camera looks this many degrees up."""
-    key = H, W, up, fov
+    key = H, W, up, fov, ppd
     if key not in _grids:
         f = H / 2 / math.tan(math.radians(fov / 2))
-        yaw = np.radians(np.arange(-YAWS, YAWS, 1 / PPD))[None, :]
-        pitch = np.radians(np.arange(-UP, DOWN, 1 / PPD) - up)[:, None]
+        yaw = np.radians(np.arange(-YAWS, YAWS, 1 / ppd))[None, :]
+        pitch = np.radians(np.arange(-UP, DOWN, 1 / ppd) - up)[:, None]
         right, down, ahead = np.sin(yaw) * np.cos(pitch), np.sin(pitch), np.cos(yaw) * np.cos(pitch)
         c, s = math.cos(math.radians(up)), math.sin(math.radians(up))
         depth = np.maximum(ahead * c - down * s, .05)
@@ -32,10 +34,16 @@ def _grid(H, W, up, fov):
     return _grids[key]
 
 
-def unroll(frame, up=0, fov=FOV):
+def small(frame):
+    """The picture for unroll with FAST, so that several tries don't each begin with the big one."""
+    H, W = frame.shape[:2]
+    return cv2.resize(frame, (round(W * SMALL / H), SMALL), interpolation=cv2.INTER_AREA)
+
+
+def unroll(frame, up=0, fov=FOV, ppd=PPD):
     """(contrast, mask): the picture in angles, without our own character, the bars and the objectives."""
     H, W = frame.shape[:2]
-    x, y = _grid(H, W, up, fov)
+    x, y = _grid(H, W, up, fov, ppd)
     grey = cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (0, 0), 3 * H / 1440)
     use = np.ones_like(grey)
     for x0, x1, y0, y1 in ((0, 1, 0, .075), (0, 1, .75, 1), (.36, .64, .4, 1), (.82, 1, .14, .36)):
@@ -43,13 +51,13 @@ def unroll(frame, up=0, fov=FOV):
     grey = cv2.remap(grey, x, y, cv2.INTER_LINEAR).astype(np.float32)
     mask = cv2.remap(use, x, y, cv2.INTER_NEAREST).astype(np.float32)
     # how much brighter than its surroundings, compared to how much the surroundings vary: the same in fog and in sun
-    near = lambda a: cv2.GaussianBlur(a, (0, 0), 14)
+    near = lambda a: cv2.GaussianBlur(a, (0, 0), 14 * ppd / PPD)
     share = near(mask) + 1e-3
     diff = (grey - near(grey * mask) / share) * mask
     return np.clip(diff / (np.sqrt(near(diff * diff) / share) + 2), -2.5, 2.5) * mask, mask
 
 
-def compare(a, b, up=0, reach=16, yaws=None, known=None):
+def compare(a, b, up=0, reach=16, yaws=None, known=None, ppd=PPD):
     """How far b is turned to the right of a and down from a, in degrees: (yaw, pitch, score, margin). score = how well
     they fit there (1 = the same picture), margin = how much better than anywhere else. up = b was unrolled for that
     angle, so it is looked for there (reach degrees more or less). known = a dict that keeps the work done on a."""
@@ -68,11 +76,11 @@ def compare(a, b, up=0, reach=16, yaws=None, known=None):
     cy, cx = size[0] // 2, size[1] // 2
     # b's middle against a's middle: the two can have different sizes
     cy, cx = cy + (a.shape[0] - b.shape[0]) / 2, cx + (a.shape[1] - b.shape[1]) / 2
-    s[:max(0, int(cy - (up + reach) * PPD))] = -1
-    s[int(cy - (up - reach) * PPD):] = -1
+    s[:max(0, int(cy - (up + reach) * ppd))] = -1
+    s[int(cy - (up - reach) * ppd):] = -1
     if yaws:
-        s[:, :max(0, int(cx + yaws[0] * PPD))] = -1
-        s[:, int(cx + yaws[1] * PPD):] = -1
+        s[:, :max(0, int(cx + yaws[0] * ppd))] = -1
+        s[:, int(cx + yaws[1] * ppd):] = -1
     y, x = np.unravel_index(np.argmax(s), s.shape)
     best = float(s[y, x])
 
@@ -82,8 +90,9 @@ def compare(a, b, up=0, reach=16, yaws=None, known=None):
     inside = 0 < y < s.shape[0] - 1 and 0 < x < s.shape[1] - 1
     dy = between(s[y - 1, x], best, s[y + 1, x]) if inside else 0.0
     dx = between(s[y, x - 1], best, s[y, x + 1]) if inside else 0.0
-    s[max(0, y - 12):y + 12, max(0, x - 24):x + 24] = -1
-    return (x + dx - cx) / PPD, (y + dy - cy) / PPD, best, best - float(s.max())
+    beside = round(2 * ppd)     # what is that close belongs to the same hill
+    s[max(0, y - beside):y + beside, max(0, x - 2 * beside):x + 2 * beside] = -1
+    return (x + dx - cx) / ppd, (y + dy - cy) / ppd, best, best - float(s.max())
 
 
 def turned(before, after):
@@ -102,7 +111,11 @@ class Compass:
         self.map, self._known, self._fov = None, {}, FLYING[0]
         if image is not None:
             mask = (image > 0).astype(np.float32)
-            self.map = (image.astype(np.float32) - 128) / 50 * mask, mask
+            size = round(image.shape[1] * FAST / PPD), round(image.shape[0] * FAST / PPD)
+            less = lambda a: cv2.resize(a, size, interpolation=cv2.INTER_AREA)
+            whole = less(mask)
+            self.map = less((image.astype(np.float32) - 128) / 50 * mask) / np.maximum(whole, .01), (whole > .5).astype(np.float32)
+            self.map[0][whole <= .5] = 0
 
     def look(self, frame, reach=16):
         """(degrees that we look too far right, too far down, score, sure), or None when these are not the known
@@ -110,25 +123,27 @@ class Compass:
         reach = how many degrees up or down the camera can be off."""
         if self.map is None:
             return None
-        yaw, pitch, score, margin = compare(self.map, unroll(frame), reach=reach, yaws=SEEN, known=self._known)
+        yaw, pitch, score, margin = compare(self.map, unroll(small(frame), ppd=FAST), reach=reach, yaws=SEEN, known=self._known, ppd=FAST)
         if score > .45 and margin > .1:
             return yaw, pitch, score, True
         return (yaw, pitch, score, False) if score > .39 and margin > .035 and abs(pitch) < 6 else None
 
     def look_up(self, frame, up):
-        """The same while we fly and look about that many degrees up: (right, down, score), or None. down is about -up.
+        """The same while we fly and look about that many degrees up: (right, down, score, standing), or None. down is
+        about -up. standing = the field of view is the one of the ground, so we do not fly any more.
         In the boost pictures of the night of 2026-12-22: at most 1 degree off, scores .49 to .74."""
         if self.map is None:
             return None
-        best = None
+        best, frame = None, small(frame)
         for fov in sorted(FLYING, key=lambda v: v != self._fov):    # the one that fitted last time comes first
-            yaw, pitch, score, margin = compare(self.map, unroll(frame, round(up), fov), round(up), 10, SEEN, self._known)
+            yaw, pitch, score, margin = compare(self.map, unroll(frame, round(up), fov, FAST), round(up), 10, SEEN,
+                                                self._known, FAST)
             if best is None or score > best[2]:
                 best = yaw, pitch, score, margin
                 self._fov = fov
             if score > .6 and margin > .1:
                 break
-        return best[:3] if best[2] > .42 and best[3] > .08 else None
+        return best[:3] + (self._fov == FOV,) if best[2] > .42 and best[3] > .08 else None
 
 
 _maps = {}

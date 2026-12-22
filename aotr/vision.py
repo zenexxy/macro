@@ -48,6 +48,17 @@ def boost_ready(frame):
     return float(np.median(bar[..., 0] - bar[..., 1])) >= 5
 
 
+def fog_light(frame, up, fov=95):
+    """How bright it is 10 degrees below the horizon while we look `up` degrees up: far below us there is only bright fog,
+    close to the ground the dark ground itself (boost pictures: high up 182 to 226, low over the ground 153 to 169)."""
+    H, W = frame.shape[:2]
+    y = int(H / 2 * (1 + math.tan(math.radians(up + 10)) / math.tan(math.radians(fov / 2))))
+    if up < 0 or y > .95 * H:
+        return None
+    rows = frame[y - H // 36:y + H // 36:3]
+    return max(float(np.median(rows[:, int(a * W):int(b * W):3].mean(axis=2))) for a, b in ((.05, .25), (.75, .92)))
+
+
 def gas_left(frame):
     """How much gas is left, 0..1. The used part of the bar is dark, the rest purple or grey. Checked on 19 pictures with
     the number below the bar read by eye (0 % gave 0, 1 % gave .06, 65 % gave .68, 100 % gave .97)."""

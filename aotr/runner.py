@@ -4,7 +4,7 @@ After ``max_consecutive_failures`` in a row the macro stops safely instead of gu
 import threading
 import time
 
-from . import capture, log, rewards, vision
+from . import capture, log, rejoin, rewards, vision
 from .combat import Combat
 from .inputs import RobloxNotInFront
 from .menu import Menu
@@ -49,6 +49,8 @@ class Runner:
         self.menu = Menu(cfg, inp, safety, reader, self.offline)
         self._menu_tries = 0
         self._fitted = False
+        self._mission_since = None  # when this mission started
+        self._joins = 0             # how often the game was opened anew in a row
 
     # ---------------------------------------------------------------------------
     def run(self):
@@ -77,6 +79,8 @@ class Runner:
                         self.log.info("Roblox is not in front - paused (click into Roblox to go on)")
                     self.safety.progress()
                     self.safety.sleep(1)
+                    if self._mission_since is not None:
+                        self._mission_since += 1    # a pause does not count
                     continue
                 except EmergencyStop:
                     raise
@@ -165,8 +169,8 @@ class Runner:
         self.combat._stop_moving()
         self.combat.reset()
         self._calibrate_next = self.cfg["combat"].get("auto_calibrate", True)
-        self._new_mission, self._loaded_since, self._reloading = True, None, None
-        self._menu_tries = 0
+        self._new_mission, self._loaded_since, self._reloading, self._mission_since = True, None, None, None
+        self._menu_tries = self._joins = 0
         self.menu.begin(out=True)
         self._enter("MENU")
 
@@ -175,11 +179,15 @@ class Runner:
         said = self.menu.step(frame)
         now = time.monotonic()
         if said == "done":
-            self.retries = self._menu_tries = 0
+            self.retries = self._menu_tries = self._joins = 0
             self._ok()
             self._reloading = now if self.menu.started else None
             self.state_since = now
             self._enter("IN_MISSION")
+        elif said == "stuck" and self.menu.rejoining and self._joins < 3 and rejoin.possible():
+            log.save_frame(frame, "fail_MENU")
+            self.log.warning("joining does not go on -> opening the game once more")
+            self._join_again()
         elif said == "stuck":
             self._menu_tries += 1
             log.save_frame(frame, "fail_MENU")
@@ -192,6 +200,54 @@ class Runner:
             log.save_frame(frame, "fail_MENU")
             self.safety.request_stop(said)
             self.safety.check()
+
+    def _too_long(self, frame):
+        """The mission is not done after restart_minutes. Not while the bars are hidden or every titan is dead: then it
+        is just about to end."""
+        minutes = self.cfg["mission"].get("restart_minutes", 0)
+        if not minutes or self._mission_since is None or time.monotonic() - self._mission_since < 60 * minutes \
+                or not vision.hud_visible(frame):
+            return False
+        if self.combat.kills.left == 0 and time.monotonic() - self._mission_since < 60 * minutes + 30:
+            return False
+        if rejoin.possible():
+            return True
+        self.log.warning("this mission takes too long, but Roblox links don't work on this computer, so it goes on")
+        self._mission_since = None
+        return False
+
+    def _restart(self, frame):
+        """There is no reset in the game: leave it, join again, and through the menu into the same mission."""
+        if not capture.roblox_in_front(self.cap.hwnd):
+            raise RobloxNotInFront()
+        k = self.combat.kills
+        self.log.warning("mission not done after %.1f minutes (%s titans killed) -> leaving the game and joining again",
+                         (time.monotonic() - self._mission_since) / 60, "?" if k.left is None else "%d of %d" % (k.done, k.all))
+        log.save_frame(frame, "fail_too_long", ext="jpg", keep=20)
+        self._joins = 0
+        self._join_again()
+
+    def _join_again(self):
+        """Close Roblox, open the game with a link, and let the menu do the rest (SELECT under slot A, PLAY, ...)."""
+        self.inp.release_all()
+        self.combat._stop_moving()
+        self.combat.reset()
+        self._calibrate_next = self.cfg["combat"].get("auto_calibrate", True)
+        self._new_mission, self._loaded_since, self._reloading, self._mission_since = True, None, None, None
+        self._menu_tries, self._fitted = 0, False   # the new window can have another size
+        place = self.cfg["mission"].get("place_id") or rejoin.PLACE
+        while True:
+            self._joins += 1
+            if self.cap.hwnd and not rejoin.leave(self.cap.hwnd, self.safety):
+                self.log.warning("  the Roblox window is still there")
+            self.log.info("opening the game (try %d of 3)", self._joins)
+            if rejoin.join(place, self._joins - 1, self.cap, self.safety):
+                break
+            if self._joins >= 3:
+                self.safety.request_stop("Roblox did not open again - stopped for a human to look")
+                self.safety.check()
+        self.menu.begin(out=True, joining=True)
+        self._enter("MENU")
 
     def _likely_next(self):
         return {"MISSION_END": ("MISSION_END", "LOADING"), "LOADING": ("LOADING",),
@@ -268,6 +324,8 @@ class Runner:
             self._calibrate_next = False
             self.start.prepare(self._fresh)
             return "calibrate"
+        if self._too_long(frame):
+            return self._restart(frame)
         result = self.combat.tick(frame)
         self._mission_report(frame, result)
         self.safety.sleep(self.cfg["combat"]["tick_seconds"])
@@ -278,7 +336,7 @@ class Runner:
         there for loaded_seconds (at START in a running mission: half a second)."""
         now = time.monotonic()
         if vision.player_form(frame, self.cfg) == "titan" and self._reloading is None:
-            self._new_mission = False  # you pressed START as a titan
+            self._new_mission, self._mission_since = False, now  # you pressed START as a titan
             return True
         there = vision.mission_loaded(frame, self.cfg)
         self._loaded_since = (self._loaded_since or now) if there else None
@@ -288,6 +346,7 @@ class Runner:
                 self.log.info("the new mission is loaded -> starting run %d", self.runs + 1)
             self._fresh = self._reloading is not None
             self._new_mission, self._reloading, self._loaded_since = False, None, None
+            self._mission_since = now
             return True
         self.safety.progress()
         self.safety.sleep(0.1)
