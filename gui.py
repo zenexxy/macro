@@ -271,12 +271,23 @@ class App:
         ttk.Label(news, text=f"Version {update.installed()}", style="Panel.TLabel").pack(side="left")
         self.update_btn = ttk.Button(news, text="Check for updates", command=self.update_clicked)
         self.update_btn.pack(side="right")
+        # The access key: only shown while the repository is private. A secret like the webhook link
+        self.key_box = panel(sett)
+        self.key_var = tk.StringVar(value=update.key())
+        ttk.Label(self.key_box, text="GitHub access key", style="Panel.TLabel").pack(anchor="w")
+        tk.Entry(self.key_box, textvariable=self.key_var, show="\u2022", bg="#2c303a", fg=FG, relief="flat",
+                 insertbackground=FG).pack(fill="x", pady=(6, 6), ipady=5)
+        ttk.Label(self.key_box, text="Only needed while the repository is private.", style="Muted.TLabel").pack(anchor="w")
+        if not update.key():
+            self.key_box.pack_forget()
 
     # ----------------------------------------------------------------- updates
     def update_clicked(self):
         """First click looks for a newer version, the second one gets it."""
         if self.updating:
             return
+        if not update.save_key(self.key_var.get()):
+            return self.say("That is not a GitHub access key. It starts with github_pat_", "warn")
         if not self.found:
             self.say("Looking for a new version...")
             return self._look_for_update()
@@ -295,6 +306,8 @@ class App:
         def done(found, problem):
             self.update_btn.configure(state="normal")
             self.found = found
+            if isinstance(problem, update.KeyWanted):
+                self.key_box.pack(fill="x", pady=4)
             if found:
                 self.update_btn.configure(text=f"Update to {found['version']}")
                 news = next((line.strip(" *-") for line in found["notes"].splitlines() if line.strip(" *-") and line[0] != "#"), "")
@@ -311,7 +324,7 @@ class App:
             try:
                 result = job()
             except update.UpdateError as exc:
-                problem = str(exc)
+                problem = exc
             except Exception as exc:
                 problem = f"{type(exc).__name__}: {exc}"
             self.root.after(0, lambda: done(result, problem))

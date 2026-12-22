@@ -4,6 +4,9 @@ The newest version is whatever is on the main branch of the repository. To publi
 into the first line of news.txt, and push both with the rest. The settings of whoever updates stay: config.json is never in
 the download, only defaults.json is. What the player changed (= is different from the defaults of the version it came with)
 is kept, everything else takes the new defaults. webhook.txt and the logs are not touched.
+
+While the repository is private, GitHub only answers with an access key (a fine-grained token that may only read this one
+repository). It is a secret: it lives in github_key.txt, never gets into the log, and only api.github.com ever gets it.
 """
 import ast
 import io
@@ -20,18 +23,22 @@ from pathlib import PurePosixPath
 from .config import CONFIG, DEFAULTS, ROOT, macros, use_macro
 
 REPO = "zenexxy/macro"
-NEWEST = "https://api.github.com/repos/{repo}/commits/main"
-FILE = "https://raw.githubusercontent.com/{repo}/{commit}/{name}"
-PACKAGE = "https://codeload.github.com/{repo}/zip/{commit}"
+API = "https://api.github.com/repos/{repo}"
+KEY_FILE = ROOT / "github_key.txt"
+KEY = re.compile(r"(?:github_pat|ghp)_[A-Za-z0-9_]{20,255}")
 VERSION_FILE = ROOT / "version.txt"
 BACKUP = ROOT / "backup"            # the version before the last update
-MINE = {"config.json", "webhook.txt", "logs", "backup"}     # never touched, even if a download has them
+MINE = {"config.json", "webhook.txt", "github_key.txt", "logs", "backup"}     # never touched, even if a download has them
 NEEDED = {"gui.py", "main.py", "version.txt", "defaults.json", "requirements.txt", "aotr/runner.py", "aotr/combat.py"}
 MOST = 60_000_000
 
 
 class UpdateError(Exception):
     """Says in a few words what went wrong."""
+
+
+class KeyWanted(UpdateError):
+    """GitHub does not show the repository: it is private and the access key is missing or wrong."""
 
 
 def numbers(version):
@@ -47,14 +54,43 @@ def installed():
         return "0"
 
 
-def _get(url, seconds):
-    request = urllib.request.Request(url, headers={"User-Agent": "aotr-macro"})
+def key():
+    try:
+        text = KEY_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return text if KEY.fullmatch(text) else ""
+
+
+def save_key(text):
+    """False when this is no access key. Empty = none."""
+    text = text.strip()
+    if text and not KEY.fullmatch(text):
+        return False
+    if text:
+        KEY_FILE.write_text(text, encoding="utf-8")
+    else:
+        KEY_FILE.unlink(missing_ok=True)
+    return True
+
+
+def _get(path, seconds, secret=None):
+    secret = key() if secret is None else secret
+    request = urllib.request.Request(API.format(repo=REPO) + path, headers={
+        "User-Agent": "aotr-macro", "Accept": "application/vnd.github.raw+json"})
+    if secret:  # unredirected: the server GitHub sends us to for the download does not get it
+        request.add_unredirected_header("Authorization", "Bearer " + secret)
     try:
         with urllib.request.urlopen(request, timeout=seconds) as answer:
             data = answer.read(MOST + 1)
     except urllib.error.HTTPError as exc:
+        if exc.code == 401 and secret:
+            try:
+                return _get(path, seconds, "")     # an old key does not matter once the repository is public
+            except KeyWanted:
+                raise KeyWanted("GitHub does not take this access key (any more)") from None
         if exc.code == 404:
-            raise UpdateError("no published version found") from None
+            raise KeyWanted("this access key can't see the repository" if secret else "GitHub wants an access key") from None
         if exc.code in (403, 429):
             raise UpdateError("GitHub wants a break, try again in an hour") from None
         raise UpdateError(f"GitHub said {exc.code}") from None
@@ -69,7 +105,7 @@ def newest():
     """{"version", "commit", "notes"} of the newest published version when it is newer than this one, else None. Everything is
     then taken from that one commit, so nothing can change between looking and downloading."""
     try:
-        commit = json.loads(_get(NEWEST.format(repo=REPO), 15))["sha"]
+        commit = json.loads(_get("/commits/main", 15))["sha"]
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
             raise ValueError
     except (ValueError, KeyError, TypeError):
@@ -88,7 +124,7 @@ def newest():
 
 
 def _text(commit, name):
-    return _get(FILE.format(repo=REPO, commit=commit, name=name), 15).decode("utf-8", "replace").strip()
+    return _get(f"/contents/{name}?ref={commit}", 15).decode("utf-8", "replace").strip()
 
 
 def unpack(data):
@@ -141,7 +177,7 @@ def merge(base, mine, new):
 
 def install(found):
     """Download, check, keep a copy of the old files, then replace them. Any problem = everything stays as it was."""
-    files = unpack(_get(PACKAGE.format(repo=REPO, commit=found["commit"]), 120))
+    files = unpack(_get(f"/zipball/{found['commit']}", 120))
     if files["version.txt"].decode("utf-8", "replace").strip() != found["version"]:
         raise UpdateError("the download is another version than announced")
     try:
