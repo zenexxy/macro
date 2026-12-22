@@ -19,26 +19,49 @@
         "launch_degrees": 35,
         "shift_wait_seconds": 2,
         "hooks": false,
-        "compass": "compass_outskirts.png"
+        "compass": "compass_outskirts.png",
+        "gather_route": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "hunt_boost_degrees": 25,
+        "hunt_near_boost_degrees": 5,
+        "hunt_wait_seconds": 10,
+        "refill": true,
+        "hunt_degrees": 12,
+        "hunt_turn_degrees": 60
       }
     },
     "Shiganshina Breach": {
-      "about": "Climbs over the wall, clears the titans, transforms after the cutscene (HQ part).",
+      "about": "3 boosts over the wall at the gate, where the titans stand, 2 double backflips, then the same fight as on Outskirts until all are dead. After the cutscene it transforms on the headquarters right away.",
       "mission": {
         "map": "SHIGANSHINA",
         "mode": "BREACH",
-        "restart_minutes": 0
+        "restart_minutes": 6
       },
       "combat": {
-        "shift_at_fraction": 0.6,
+        "shift_at_fraction": 0.9,
         "shift_when": "after_cutscene",
-        "map_has_walls": true,
-        "gather": false,
-        "hover": false,
-        "launch_degrees": 80,
-        "shift_wait_seconds": 6,
-        "hooks": true,
-        "compass": ""
+        "map_has_walls": false,
+        "gather": true,
+        "hover": true,
+        "launch_degrees": 35,
+        "shift_wait_seconds": 2,
+        "hooks": false,
+        "compass": "gate",
+        "gather_route": [
+          0,
+          0,
+          0
+        ],
+        "hunt_boost_degrees": 40,
+        "hunt_near_boost_degrees": 45,
+        "hunt_wait_seconds": 4,
+        "refill": false,
+        "hunt_degrees": 25,
+        "hunt_turn_degrees": 50
       }
     }
   },
@@ -113,7 +136,8 @@
       "s",
       "d"
     ],
-    "escape_keys_comment": "Held by a titan: these keys in turn until we are free (game setting Escape Keys OFF = W A S D)."
+    "escape_keys_comment": "Held by a titan: these keys in turn until we are free (game setting Escape Keys OFF = W A S D).",
+    "skip_cutscene": "e"
   },
   "safety": {
     "stop_key": "f12",
@@ -532,7 +556,7 @@
     "low_boost_degrees": 45,
     "boost_comment": "boost_degrees = how far the camera looks up during the boosts, low_boost_degrees = the same when we are low over the ground. gather_flips = double backflips after the last boost.",
     "hover": true,
-    "hover_comment": "true = open map: stay above the titans and flip up when low. false = fly from titan to titan (Breach).",
+    "hover_comment": "true = stay above the titans and flip up when low. false = the older way, flying from titan to titan.",
     "refill_after_seconds": 10,
     "launch_degrees": 35,
     "gather_flips": 2,
@@ -575,7 +599,24 @@
     "hook_retry_seconds": 2.0,
     "lowest": 35,
     "blind_seconds": 1.0,
-    "lowest_comment": "Outskirts: about to fall lower than this between the titans = backflip, but only when a number we are certain of says so (at most blind_seconds ago)."
+    "lowest_comment": "Outskirts: about to fall lower than this between the titans = backflip, but only when a number we are certain of says so (at most blind_seconds ago).",
+    "refill": true,
+    "gather_degrees": [
+      35,
+      35,
+      25
+    ],
+    "gather_near": 80,
+    "gather_extra": 3,
+    "over_wall_degrees": 25,
+    "wall_height": 460,
+    "glance_degrees": 5,
+    "hq_press_seconds": 4,
+    "roof_degrees": 45,
+    "gate_comment": "Shiganshina: gather_degrees = how steep each boost over the wall is, but always at least over_wall_degrees above the top of the wall (at most gather_most boosts). Afterwards up to gather_extra boosts while most titans are still more than gather_near ahead. hq_press_seconds = so long it stays on the roof of the headquarters pressing 1, roof_degrees = how steep it jumps off after that.",
+    "gather_most": 7,
+    "hunt_turn_degrees": 60,
+    "hunt_leash": 600
   },
   "ocr": {
     "tesseract_cmd": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",

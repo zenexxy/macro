@@ -1,7 +1,11 @@
 """The fight, one short tick at a time (a tick never waits long, so the aim keeps following the titan).
 
 Copied from how the game is played by hand (recordings of 2026-12-21). Outskirts Skirmish: fly across the
-map so that the titans follow, fight them in one pile, transform at a full bar, stomp the crowd. Breach:
+map so that the titans follow, fight them in one pile, transform at a full bar, stomp the crowd.
+Shiganshina Breach (since 2026-12-22 the same way, compass "gate"): boosts over the wall at the gate, where all titans of
+the first part stand, the same fight until they are dead, cutscene, then on the roof of the headquarters transform at
+once, jump off towards the titans and stomp until all five waves are dead.
+The older way to fight (hover false), from one titan to the next:
   on the gear:   launch into the sky -> pick one titan and stay on it -> grapple there with W held
                  -> dive at it, fire while the distance number is in range -> backflip away before it can hit
                  -> refill at 0 spears
@@ -13,7 +17,7 @@ import math
 import random
 import time
 
-from . import compass, log, vision
+from . import compass, gate, log, vision
 from .calibrate import UP_DOWN, focal
 from .height import Height
 from .kills import Kills
@@ -86,6 +90,7 @@ class Combat:
         self._wall_hits = 0         # pictures in a row with something close in front of us
         self._wall_tries = 0
         self._flipped_at = -99.0
+        self._spot = [0.0, 0.0]     # see _moved
         self._fired_at = -99.0
         self._skill_at = -99.0
         self._near_at = -99.0       # last time we were right above the titans
@@ -126,6 +131,12 @@ class Combat:
         self._gas_gone = None       # since when the gas bar is empty
         self._gas_told = False
         self._gas = 1.0
+        self._hq_at = None          # Shiganshina: since when we stand at the headquarters
+        self._jumped = False        # ... and jumped off its roof after pressing shift
+        self._skipped_at = -99.0    # last time a cutscene was skipped
+        self._blank_due = False     # what has to be done after a pause without bars is still to do
+        self._back_at = None        # the bars came back after a long pause: cutscene over, or we died
+        self.respawned = False      # it was that: the runner prepares the start once more
         self.kills.reset()
         self._explore = None        # nothing in sight: flying to another part of the map until then
         self._explored = 0
@@ -150,8 +161,38 @@ class Combat:
             self._hq_hits = self._hq_hits + 1 if share >= self.cfg["bars"]["hq_bar"]["min_share"] else 0
             if self._hq_hits >= 2:
                 self.phase = "DEFEND"
+                self._gather, self._gathered, self._hunt, self._back_at = None, True, None, None
+                self.kills.defend()
                 self.log.info("HQ bar is up (cutscene done) -> second part, shifting allowed")
         return self.phase
+
+    @property
+    def _gate(self):
+        """Shiganshina: the titans stand outside a high wall, and the second part is at the headquarters."""
+        return self.c.get("compass") == "gate"
+
+    def skip_cutscene(self, frame):
+        """Shiganshina has cutscenes at the start and before the second part: press E when the game offers to skip them."""
+        now = time.monotonic()
+        if self._gate and now - self._skipped_at > 1 and vision.skip_prompt(frame):
+            self._skipped_at = now
+            self.log.info("skipping the cutscene")
+            self.inp.tap(self.k.get("skip_cutscene", "e"), hold=.05)
+
+    def _died(self, gone):
+        """The bars were gone for a while during the first part. Is there no headquarters bar afterwards either, then it was
+        no cutscene: we died and stand at the start again."""
+        now = time.monotonic()
+        if gone > 2.5 and self.phase == "CLEAR" and self._gathered:
+            self._back_at = now
+        if self._back_at is None or self.phase != "CLEAR":
+            return False
+        if now - self._back_at > .7:
+            self.log.info("back at the start (died?) -> over the wall once more")
+            self._back_at, self.respawned = None, True
+            self._gather, self._gathered, self._hunt, self._beat = None, False, None, None
+        self.safety.sleep(.05)
+        return True
 
     def shift_allowed(self):
         return self.c.get("shift_when", "after_cutscene") != "after_cutscene" or self.phase == "DEFEND"
@@ -195,6 +236,7 @@ class Combat:
             self.safety.progress()
             if self._blank_since is None:
                 self._blank_since = time.monotonic()
+            self.skip_cutscene(frame)
             self.safety.sleep(0.1)
             return "no_hud"
         gone = time.monotonic() - self._blank_since if self._blank_since is not None else 0
@@ -204,6 +246,11 @@ class Combat:
             self.log.info("back on the gear without a titan form (died?) -> once more")
             self._shifting, self._shift_started, self._cooling = None, False, 0
         self._blank_since, self._seen_hud = None, True
+        if self._gate:
+            self._blank_due = self._blank_due or blank
+            if self._died(gone):
+                return "wait"
+            blank, self._blank_due = self._blank_due, False
         if form != self.form:
             self.log.info("now %s", "in titan form" if form == "titan" else "back on the gear")
             self.form = form
@@ -219,7 +266,7 @@ class Combat:
             blank = True
             self._beat = None
         if self.c.get("hover", False):
-            self.kills.look(frame, 1.0 if self._shifted or self._shifting is not None else 3.0)
+            self.kills.look(frame, 1.0 if self._gate or self._shifted or self._shifting is not None else 3.0)
         if blank:  # the game moved the camera itself meanwhile (cutscene, transformation, respawn)
             self._up.clear()
             self._spear.clear()
@@ -328,9 +375,9 @@ class Combat:
         return self._fly(size)
 
     # -- the one target --------------------------------------------------------
-    def _direction(self, x, y):
+    def _direction(self, x, y, f=None):
         """(yaw, pitch) in the world of a point on the screen, also right when looking steeply down."""
-        f = focal(1440)
+        f = f or focal(1440)
         u, v = (x - .5) * 1440 * self._ratio / f, (y - .5) * 1440 / f
         c, s = math.cos(self._pitch), math.sin(self._pitch)
         down, ahead = v * c + s, c - v * s
@@ -691,6 +738,13 @@ class Combat:
         now, bar = time.monotonic(), hud["shift"] or 0
         self._shift_due = False
         flying = self.c.get("hover", False) and self._gathered
+        if self._gate and self.phase == "DEFEND" and not self._shifted and self._hq_at is None:
+            self._hq_at, self._spot = now, [0.0, 0.0]
+            self._look_at_pitch(math.radians(8))    # straight ahead, to see where the titans are
+        arrived = self._hq_at is not None and not self._shifted and now - self._hq_at < self.c.get("hq_press_seconds", 4)
+        if arrived and hud["shift"] is None and now - self._hq_at < 1.5:
+            self.safety.sleep(.05)
+            return True     # the bars are still fading in
         # a kill fills about 5 %, and the bar stands at 89.5 when the game says 90
         if self._shifted or bar < min(1.0, self.c["shift_at_fraction"]) - (.02 if flying else .01):
             self._full_since = None
@@ -750,6 +804,9 @@ class Combat:
                               "?" if self._up.h is None else "%.0f" % self._up.h)
             self.inp.tap(self.k["shift_skill"], hold=.03)
             self.shift_pressed_at = now
+        if self._hq_at is not None and now - self._hq_at < self.c.get("hq_press_seconds", 4):
+            self.safety.sleep(.03)
+            return True     # on the roof of the headquarters 1 works at once, so stay there until it did
         return False
 
     def _stay_low(self, now):
@@ -789,9 +846,21 @@ class Combat:
             self._shifting, self._cooling = None, 0
             return False
         self._stop_moving()
+        if self._shift_started and self._hq_at is not None and not self._jumped:
+            self._jumped = True
+            self._leave_the_roof(frame)
         self.safety.progress()
         self.safety.sleep(0.1)
         return True
+
+    def _leave_the_roof(self, frame):
+        """The Colossal appears about 4 s after pressing 1, wherever we are then. In all five recordings the player jumped
+        off the castle in the meantime, towards the titans."""
+        seen = self._titans_around(frame)
+        if seen:
+            far = lambda a, b: abs(math.atan2(math.sin(a - b), math.cos(a - b)))
+            self._turn_to(max((sum(o[2] for o in seen if far(o[0], t[0]) < math.radians(25)), -far(t[0], self._yaw), t[0]) for t in seen)[2])
+        self._boost("off the roof of the headquarters, towards the titans", self.c.get("roof_degrees", 45))
 
     # -- titan form ------------------------------------------------------------
     def _titan_form(self, frame):
@@ -952,7 +1021,7 @@ class Combat:
             h["yaw"] = None
             h["turns"] += 1
             self._stop_moving()
-            self._turn(math.radians(60), 0)
+            self._turn(math.radians(self.c.get("hunt_turn_degrees", 60)), 0)
             self.safety.sleep(.15)
             return None
         if h["yaw"] is None:
@@ -985,8 +1054,9 @@ class Combat:
         return "hunt"
 
     def _last_ones(self):
-        """On the gear after the titan form: only a few titans are left, and they may stand anywhere."""
-        return self._shifted and self.c.get("hunt", True) and self.kills.left != 0
+        """On the gear after the titan form: only a few titans are left, and they may stand anywhere. In Shiganshina all of
+        the first part has to be killed on the gear, so there it is always like that."""
+        return (self._shifted or self._gate and self._gathered) and self.c.get("hunt", True) and self.kills.left != 0
 
     def _look_below(self, frame, now):
         """After the titan form: is there anybody below us at all? Looked at a few times a second, straight down."""
@@ -1003,7 +1073,7 @@ class Combat:
 
     def _hunt_due(self, now):
         """Nobody below us for a while: look around for the ones that are left."""
-        return self._beat is None and now > self._hunt_again and self._nobody_below(now, self.c.get("hunt_empty_seconds", 3)) \
+        return self._beat is None and not self._shift_due and now > self._hunt_again and self._nobody_below(now, self.c.get("hunt_empty_seconds", 3)) \
             and self._gas > self.c.get("hunt_gas", .12)
 
     def _end_hunt(self, now, wait):
@@ -1038,7 +1108,10 @@ class Combat:
         h.setdefault("boosts", 0)
         if h["boosts"] >= self.c.get("hunt_boosts", 3):
             return self._end_hunt(now, 0)
-        ahead = self.c.get("hunt_boost_degrees", 25)
+        ahead, close = self.c.get("hunt_boost_degrees", 25), self.c.get("hunt_near_boost_degrees", 5)
+        if self._gate and (t is not None or h["turns"] > 6):     # the wall can be in the way
+            top = gate.top(frame, -math.degrees(self._pitch))
+            ahead, close = self._steep(ahead, top), self._steep(close, top)
         if t is None:
             if h["turns"] <= 6:
                 return "hunt"
@@ -1046,6 +1119,9 @@ class Combat:
             if not self._gas_ok:
                 return self._end_hunt(now, 0)
             h["boosts"] += 1
+            if self._gate and math.hypot(*self._spot) > self.c.get("hunt_leash", 600):     # they stay near the gate
+                self._turn_to(math.atan2(-self._spot[0], -self._spot[1]))
+                return self._boost("  nobody to be seen from here -> back to where they were (%.0f away)" % math.hypot(*self._spot), ahead)
             return self._boost("  nobody to be seen from here -> one boost ahead", ahead)
         near = t[1] > math.radians(self.c.get("hunt_close_degrees", 20)) or t[2] > self.c.get("hunt_close_size", .035)
         if near and not self._near_rounds:
@@ -1056,7 +1132,7 @@ class Combat:
             h["boosts"] += 1
             if near:    # it did not come: over to it, but not over it
                 self._near_rounds, h["boosts"] = 0, 99
-                return self._boost("  it is near, but does not come -> a flat boost to it", self.c.get("hunt_near_boost_degrees", 5))
+                return self._boost("  it is near, but does not come -> a flat boost to it", close)
             return self._boost("  boost towards it", ahead)
         self._walk()
         self.safety.sleep(.03)
@@ -1119,12 +1195,26 @@ class Combat:
         """The way the player wants it: boosts straight ahead (gather_route), then look down and double backflip twice.
         The titans come after us meanwhile."""
         g, now = self._gather, time.monotonic()
-        return self._route(frame, g, now) if g["stage"] == "route" else self._flips_up(g, now)
+        return self._route(frame, g, now) if g["stage"] == "route" else self._flips_up(frame, g, now)
 
     def _end_gather(self, why):
         self.log.info("gathering done after %.0f s: %s", time.monotonic() - self._gather["since"], why)
         self._gather, self._gathered, self._lock = None, True, None
+        self._below_at = time.monotonic()
+        self._spot = [0.0, 0.0]
         return "gather"
+
+    def _face_the_heap(self):
+        """Shiganshina: we also fly forward when we boost up from the ground, so that has to be towards the titans, or
+        away from the wall when we are with them. Otherwise we end at the foot of the wall, or inside again."""
+        if self._gate and self._gathered and self._hq_at is None:
+            x, z = self._spot
+            self._turn_to(math.atan2(-x, -z) if math.hypot(x, z) > 250 else 0.0)
+
+    def _moved(self, by):
+        """Roughly where we are since the gathering ended (to the right and ahead of the way we looked at the start)."""
+        self._spot[0] += by * math.sin(self._yaw)
+        self._spot[1] += by * math.cos(self._yaw)
 
     def _route(self, frame, g, now):
         """gather_route = the direction of every boost, in degrees from the way we looked at the start of the
@@ -1132,29 +1222,105 @@ class Combat:
         only catch the ground or a tree and pull us down."""
         route, since = self.c["gather_route"], now - self._boosted_at
         every = self.c.get("boost_every_seconds", 2.5)
-        if g["boosts"] and 1.2 < since < every - .2 and now - g.get("looked", -99) > .4:   # never when a boost is due
+        if self._gate:
+            if g["boosts"] and .9 < since < every - .1 and not g.get("extra"):
+                self._glance(frame, g, now)
+                now = time.monotonic()
+        elif g["boosts"] and 1.2 < since < every - .2 and now - g.get("looked", -99) > .4:   # never when a boost is due
             g["looked"] = now
             self._check_direction(frame, g)
             now = time.monotonic()
         if g.get("down", 0) >= 2 and self._gas_ok and g.get("extra", 0) < 3:
             g["extra"], g["down"] = g.get("extra", 0) + 1, 0
             return self._boost("on the ground: looking up and boosting", self.c.get("escape_degrees", 65))
-        if g["boosts"] == len(route):
-            if since > self.c.get("after_last_boost_seconds", 1.0):
+        below = self._gate and not g.get("extra") and g["boosts"] < self.c.get("gather_most", 7) and (g.get("top") or 0) > 9
+        if g["boosts"] >= len(route) and not below:     # below = the wall is still higher than we are
+            if since > self.c.get("after_last_boost_seconds", 1.0) + .5 * (self._gate and not g.get("extra")):
                 g.update(stage="flips", flips=0, since_flips=now)
                 self._stop_moving()
                 self._look_at_pitch(UP_LIMIT)
                 return "gather"
         elif (since > every and self._gas_ok) or since > every + 2.5:
-            low = g["boosts"] and self._low_over_ground(frame, g)
-            self._turn_to(math.radians(route[g["boosts"]]))
+            low = g["boosts"] and not self._gate and self._low_over_ground(frame, g)
+            self._turn_to(g.get("side", math.radians(route[min(g["boosts"], len(route) - 1)])))
+            up = self._over_the_wall(g) if self._gate else self.c.get("low_boost_degrees", 45) if low else None
             g["boosts"] += 1
             log.save_frame(frame, "boost%d" % g["boosts"], ext="jpg", keep=40)
-            return self._boost("boost %d of %d%s" % (g["boosts"], len(route), " (low over the ground: steeper)" if low else ""),
-                               self.c.get("low_boost_degrees", 45) if low else None)
+            return self._boost("boost %d of %d%s" % (g["boosts"], len(route), " (low over the ground: steeper)" if low else
+                                                     "" if up is None else ", %.0f degrees up" % up), up)
         self._walk()
         self.safety.sleep(0.03)
         return "gather"
+
+    # -- Shiganshina: over the wall --------------------------------------------
+    def _titans_around(self, frame):
+        """[(yaw, pitch, how many)] of all titans on the screen while we fly (the game then shows a wider picture)."""
+        f = 720 / math.tan(math.radians(gate.FLYING / 2))
+        titans = vision.find_titans(frame, self.cfg)
+        self.last_titans = len(titans)
+        return [(*self._direction(t.cx, t.cy, f), vision.volume(t, titans)) for t in titans]
+
+    def _glance(self, frame, g, now):
+        """While we glide between two boosts: look straight ahead for a moment. How high is the top of the wall from here,
+        and where are the titans? They can be seen through the wall."""
+        level = math.radians(self.c.get("glance_degrees", 5))
+        if abs(self._pitch - level) > .02:
+            self._look_at_pitch(level)
+            g["level_at"] = now
+            return
+        if now - g["level_at"] < .12 or now - g.get("looked", -99) < .35:
+            return
+        g["looked"] = now
+        top = gate.top(frame, -math.degrees(self._pitch))
+        if top is not None:
+            g["top"], g["top_at"], g["no_top"] = top, now, 0
+        else:       # not seen once = it can be a slip; still high just before = we are too close to see where it ends
+            g["no_top"] = g.get("no_top", 0) + 1
+            if g["no_top"] >= 2 and ((g.get("top") or 0) < 25 or now - g["top_at"] > 3):
+                g["top"] = None     # we are above it
+        there = sorted(t[0] for t in self._titans_around(frame) if abs(t[1]) < math.radians(50))
+        if len(there) >= 4:
+            g["side"] = max(-.6, min(.6, there[len(there) // 2]))
+        self.log.info("  the wall ends %s, %d titans%s", "?" if g.get("top") is None else "%.0f degrees above us" % g["top"], len(there),
+                      " around %.0f degrees to the right" % math.degrees(g["side"]) if "side" in g else "")
+
+    def _over_the_wall(self, g):
+        """How steep the next boost has to be: as planned (gather_degrees), or steeper when the wall is still high above us."""
+        plan = self.c.get("gather_degrees") or [35]
+        return self._steep(plan[min(g["boosts"], len(plan) - 1)], g.get("top"))
+
+    def _steep(self, up, top):
+        """A boost has to go over_wall_degrees above the top of the wall that we see (None = nothing seen)."""
+        return up if top is None or top < 9 else max(up, min(72, top + self.c.get("over_wall_degrees", 25)))
+
+    def _over_them(self, frame, g, now):
+        """After the boosts, looking down: are the titans below us? When most of them are still far off, one boost there (at
+        most two). None = we are there, on with the backflips."""
+        if g.get("extra", 0) >= self.c.get("gather_extra", 3) or now - self._boosted_at > 4.5:
+            return None
+        if not self._gas_ok or now - g["since_flips"] < .15:
+            self.safety.sleep(.03)
+            return "gather"
+        wall = self.c.get("wall_height", 460)
+        high = self._height() or wall + 100
+        spots = []
+        for yaw, pitch, many in self._titans_around(frame):
+            if pitch > math.radians(20):
+                away = high / math.tan(min(pitch, 1.55))
+                spots += [(away * math.sin(yaw), away * math.cos(yaw))] * max(1, round(many))
+        if not spots:
+            return None
+        middle = lambda values: sorted(values)[len(values) // 2]
+        x, z = middle([s[0] for s in spots]), middle([s[1] for s in spots])
+        away = math.hypot(x, z)
+        self.log.info("  most of the titans are %.0f ahead and %.0f to the right (%.0f high, %d seen)", z, x, high, len(spots))
+        # still ahead = the wall may be between us. Behind or beside us is good enough, they come by themselves.
+        if z < self.c.get("gather_near", 80) and away < 350:
+            return None
+        g["extra"] = g.get("extra", 0) + 1
+        g["stage"] = "route"    # after the boost look down again
+        self._turn_to(math.atan2(x, z))
+        return self._boost("over to the titans", 50 if away < 450 or high < wall + 100 else 20)
 
     def _low_over_ground(self, frame, g):
         """Is the fog below us darker than it was higher up? Then the next boost has to bring us up again."""
@@ -1181,8 +1347,15 @@ class Combat:
             self._pitch += math.radians(off[1])
         self._low_over_ground(frame, g)     # remember how bright it is up here
 
-    def _flips_up(self, g, now):
+    def _flips_up(self, frame, g, now):
         """Looking straight down: a double backflip as soon as the gas bar is purple again, gather_flips times."""
+        if self._gate and not g["flips"]:
+            did = self._over_them(frame, g, now)
+            if did:
+                return did
+            if not g.get("turned"):     # every backflip takes us a bit back: that must not be over the wall again
+                g["turned"] = True
+                self._turn_to(math.pi)
         if self._dist is not None and self._height() is not None:
             g["high"] = self._height()
         if g["flips"] >= self.c.get("gather_flips", 2):
@@ -1580,6 +1753,7 @@ class Combat:
             return None
         self._beat, self._ground_since, self._hops, self._ground = None, None, 0, 0
         self._let_go_hooks()
+        self._face_the_heap()
         return self._boost("on the ground (%.0f high): looking up and boosting" % self._dist, self.c.get("escape_degrees", 65))
 
     def _flip_up(self, why):
@@ -1588,7 +1762,7 @@ class Combat:
         if not self._gas_ok or now - self._flipped_at < 1 or now - self._boosted_at < 1:
             self.safety.sleep(0.01)
             return "hover"
-        if self._ground_since is not None and self._dist < 12 and not self._standing(now) and now - self._ground_since < .3:
+        if self._ground_since is not None and self._dist is not None and self._dist < 12 and not self._standing(now) and now - self._ground_since < .3:
             self.safety.sleep(0.01)     # down already: see first if we stand there, then a flip would do nothing
             return "hover"
         self._low = 0
@@ -1597,6 +1771,7 @@ class Combat:
         where = "?" if self._up.h is None else "%.0f" % self._up.h
         if self._ground >= 3 or self._hops > 2 or self._standing(now):
             self._hops, self._ground, self._ground_since = 0, 0, None
+            self._face_the_heap()
             return self._boost("down on the ground (%s high): up and away" % where, self.c.get("escape_degrees", 65))
         return self._hop("%s (%s high)" % (why, where))
 
@@ -1621,6 +1796,7 @@ class Combat:
             self.inp.tap(self.k["back_swerve"], hold=0.04)
             self.safety.sleep(self.c.get("double_tap_gap", 0.08) * .75)
         self._flipped_at = time.monotonic()
+        self._moved(-60)
         self._up.flip()
         self._watch_gas(1.1)
         if steep:
@@ -1639,6 +1815,7 @@ class Combat:
         self.safety.sleep(self.c.get("double_tap_gap", 0.08))
         self.inp.tap(self.k["boost"], hold=0.05)
         self._boosted_at = self._launched_at = time.monotonic()
+        self._moved(500 * math.cos(self._pitch))
         self._watch_gas(2.0)
         self._sure = self._low = 0
         return "boost"
@@ -1910,7 +2087,7 @@ class Combat:
         """0 spears: fly to the refill canisters (the black icon with gold bottles the game shows) and
         press R there. R does nothing anywhere else. Gives up after a while and fights with skills."""
         now = time.monotonic()
-        if now < self._refill_block:
+        if now < self._refill_block or not self.c.get("refill", True):
             return None
         if self._refill_since is None:
             self._refill_since = now

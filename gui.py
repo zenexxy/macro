@@ -53,6 +53,7 @@ ACTIVITY = [(re.compile(p), text, level) for p, text, level in (
     (r"the new mission is loaded -> starting run (\d+)", r"Run \1 started", ""),
     (r"mission over: run (\d+)", r"Run \1 done", ""),
     (r"\d+ RETRYs done", "Going back to the menu", ""),
+    (r"back at the start \(died\?\)", "Died, going again", "~"),
     (r"the connection is gone", "Connection lost, rejoining", "~"),
     (r"menu: back in the game", "Connected again", ""),
     (r"mission not done after", "Mission took too long, joining again", "~"),

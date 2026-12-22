@@ -129,6 +129,7 @@ class Start:
             return
         want, here = self.c.get("start_degrees", 0), 0.0    # here = how far we have turned since the first picture
         there, sure = None, False                           # the right direction, measured like here
+        guess = None                                        # Shiganshina: the gate was probably there
         sides = [-25, 25, -50, 50] if fresh else []
         leveled = False
         for _ in range(16):
@@ -151,6 +152,8 @@ class Start:
                 if not sure and there is None:
                     self.log.info("these could be the mountains (%.0f %% sure): looking there", 100 * score)
                     there = target
+                    if name == "gate" and guess is None and -6 < target < 30:   # we always start looking nearly at it
+                        guess = target
                     self._turn(want - right, -down)
                     here = target
                     continue
@@ -167,11 +170,15 @@ class Start:
                 self._turn(-here, 100)
                 self._turn(0, 100)
                 self._turn(0, -80)
-                here, leveled, sides = 0.0, True, [-25, 25, -50, 50]
+                here, leveled, sides = 0.0, True, [-25, 25, -50, 50] if name != "gate" else [10]
                 continue
             side = sides.pop(0)
             self._turn(side - here, 0)
             here = side
+        if guess is not None:
+            self._turn(guess - here, 0)
+            self.log.info("the gate was probably %.0f degrees to the right -> that way", guess)
+            return
         if here:
             self._turn(-here, 0)
         frame = self.cap.grab()

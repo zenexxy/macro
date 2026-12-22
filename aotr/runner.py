@@ -327,6 +327,9 @@ class Runner:
         if self._too_long(frame):
             return self._restart(frame)
         result = self.combat.tick(frame)
+        if self.combat.respawned:   # Shiganshina: died and back at the start, so find the gate again
+            self.combat.respawned, self._calibrate_next, self._fresh = False, True, True
+            self.combat._yaw = self.combat._pitch = 0.0
         self._mission_report(frame, result)
         self.safety.sleep(self.cfg["combat"]["tick_seconds"])
         return result
@@ -348,6 +351,8 @@ class Runner:
             self._new_mission, self._reloading, self._loaded_since = False, None, None
             self._mission_since = now
             return True
+        if not there:
+            self.combat.skip_cutscene(frame)
         self.safety.progress()
         self.safety.sleep(0.1)
         return False

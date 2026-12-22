@@ -17,6 +17,7 @@ It only looks at the screen and presses keys and moves the mouse, the way you wo
 - In the game: **Hook Assist, Lock On and Nape Assist on**, transformation on slot 1, thunder spears.
 - Leave Roblox full screen or maximised, and don't cover it. Any screen size and Windows display scaling is fine. On a screen that is not 16:9 the macro makes the Roblox window 16:9 when it starts.
 - Set up the first mission yourself (map, mode, difficulty). The macro takes over once you are in the mission.
+- **Shiganshina Breach**: just stand where the mission starts. The macro finds the gate in the wall, boosts over it to the titans outside, skips the cutscene and transforms on the roof of the headquarters.
 
 ## The window
 
@@ -28,7 +29,7 @@ It only looks at the screen and presses keys and moves the mouse, the way you wo
 
 When Roblox loses the connection it presses Reconnect, selects slot A and goes back into the same mission
 (another slot: `rejoin_slot` in config.json).
-An Outskirts mission that is not done after 4 minutes is restarted: it closes Roblox, opens the game again and goes the
+A mission that is not done in time (Outskirts 4 minutes, Breach 6) is restarted: it closes Roblox, opens the game again and goes the
 same way (Settings > Restart a mission after).
 
 ## Updates

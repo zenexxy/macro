@@ -7,6 +7,7 @@ import os
 import cv2
 import numpy as np
 
+from . import gate
 from .calibrate import FOV
 
 PPD = 6.0                       # pixels per degree of the panorama and of the exact measurement (turned)
@@ -150,9 +151,9 @@ _maps = {}
 
 
 def get(name):
-    """The panorama with that name, read only once."""
+    """The panorama with that name, read only once. "gate" = Shiganshina, where the gate in the wall shows the way."""
     if name not in _maps:
-        _maps[name] = Compass(name)
+        _maps[name] = gate.Gate() if name == "gate" else Compass(name)
     return _maps[name]
 
 

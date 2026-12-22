@@ -275,6 +275,14 @@ def _gold(frame, region):
     return cv2.inRange(hsv, (12, 70, 130), (32, 255, 255))
 
 
+def skip_prompt(frame):
+    """Is there the box "SKIP [E]" at the bottom right (cutscenes)? Two long golden lines with black between them."""
+    box = cv2.cvtColor(crop(frame, [.888, .924, .096, .054]), cv2.COLOR_BGR2HSV)
+    gold = cv2.inRange(box, (10, 70, 85), (34, 255, 255)) > 0
+    rows, k = gold.mean(axis=1), max(2, len(gold) // 3)
+    return bool(rows[:k].max() > .8 and rows[-k:].max() > .8 and .01 < gold[k:-k].mean() < .3)
+
+
 def player_form(frame, cfg):
     """'gear', 'titan' or None (no fight HUD). The gold frames around the gas bar and the spears are
     there exactly as long as you wear the gear: gold share 0.16+ on the gear, 0.00 in titan form."""

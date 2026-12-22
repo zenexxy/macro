@@ -8,6 +8,7 @@ import cv2
 from . import log, vision
 
 LINE = [.856, .222, .134, .021]    # the first line under OBJECTIVES
+SECOND = .0397      # the next line is that much further down
 SLIPS = str.maketrans({"I": "1", "L": "1", "|": "1", "O": "0", "S": "5", "B": "8", "Z": "2"})
 
 
@@ -20,13 +21,15 @@ def parse(text):
     return (a, b) if 0 < b < 400 and a <= b else None
 
 
-def read(line, high, tesseract):
-    """line = that part of the picture, high = how many lines the whole picture has. The white letters black on white."""
+def read(line, high, tesseract, slay=False):
+    """line = that part of the picture, high = how many lines the whole picture has. The white letters black on white.
+    slay = it only counts when it says "Slay Titans"; other goals can stand there too."""
     pale = line.min(axis=2)
     k = 2 * 1440 / high
     pale = cv2.resize(pale, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)
     text = cv2.copyMakeBorder(255 - cv2.inRange(pale, 150, 255), 12, 12, 12, 12, cv2.BORDER_CONSTANT, value=255)
-    return parse(tesseract.image_to_string(text, config="--psm 7"))
+    text = tesseract.image_to_string(text, config="--psm 7")
+    return parse(text) if not slay or re.search(r"[S5][LI1|]\s?[AR4][YV]", text.upper()) else None
 
 
 class Kills:
@@ -36,8 +39,15 @@ class Kills:
         self._thread = None
         self.reset()
 
+    def defend(self):
+        """Shiganshina, second part: the first line is "Defend HQ [2/5]" now. Only when that is done, "Slay Titans [66/72]"
+        appears below it; until then nobody knows how many are left."""
+        self.reset()
+        self.second = True
+
     def reset(self):
         """A new mission."""
+        self.second = False
         self.done = self.all = None     # killed so far, and how many there are
         self.changed_at = None          # when the last kill was counted
         self._maybe = None
@@ -65,16 +75,16 @@ class Kills:
             return
         self._asked_at = now
         # only the line itself is copied: the job must not wait for or hold on to a whole picture
-        line = vision.crop(frame, LINE).copy()
+        line = vision.crop(frame, [LINE[0], LINE[1] + SECOND * self.second] + LINE[2:]).copy()
         text = cv2.inRange(line, (150, 150, 150), (255, 255, 255))
         if self._sure and self._text.shape == text.shape and cv2.countNonZero(cv2.absdiff(text, self._text)) <= 4:
             return  # still the same: starting Tesseract is the most expensive thing we do
         self._text, self._sure = text, False
         high = frame.shape[0]
 
-        def job(mission=self._mission):
+        def job(mission=self._mission, slay=self.second):
             try:
-                self._new.append((mission, read(line, high, self.reader.t)))
+                self._new.append((mission, read(line, high, self.reader.t, slay)))
             except Exception as exc:
                 self.log.warning("kill counter: %s", exc)
         self._thread = threading.Thread(target=job, daemon=True)
