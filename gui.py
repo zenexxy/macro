@@ -1,0 +1,705 @@
+"""AOTR Macro - window with Start / Stop (double-click "AOTR Macro.bat").
+
+Start (or F6 while in Roblox) runs the same farm as ``py main.py run``; Stop or F12 ends it.
+The macro still only looks at the screen and presses keys like you would.
+"""
+import json
+import os
+import queue
+import re
+import sys
+import threading
+import time
+import traceback
+import logging
+import tkinter as tk
+from tkinter import messagebox, ttk
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+os.chdir(ROOT)
+sys.path.insert(0, str(ROOT))
+
+try:
+    import cv2  # noqa: F401
+    import mss  # noqa: F401
+    import numpy  # noqa: F401
+    import pytesseract  # noqa: F401
+except ImportError as exc:  # pyw has no console: say it in a box
+    r = tk.Tk(); r.withdraw()
+    messagebox.showerror("AOTR Macro", f"A package is missing: {exc.name}\n\nOpen cmd in this folder and run:\n"
+                         "py -m pip install -r requirements.txt")
+    sys.exit(1)
+
+from aotr import capture, config, log, rewards, update, vision  # noqa: E402
+from aotr.menu import DIFFICULTIES  # noqa: E402
+
+IS_WINDOWS = sys.platform == "win32"
+ACCENT, BG, PANEL, FG, MUTED = "#e0a526", "#16181d", "#20232b", "#e8e8e8", "#8b90a0"
+GREEN, RED = "#2f9e44", "#c92a2a"
+VK_F6 = 0x75
+NO_SLOT, COMBO_LENGTH = "–", 5
+# key in config.json -> its name in the window and the slots to choose from (1 on the gear is the transformation)
+COMBOS = {"combat_skills": ("Skill combo", "2345"), "titan_skills": ("Titan combo", "1234")}
+# What the window tells about a run: (line of the log, what is shown, colour). The log file keeps every detail.
+ACTIVITY = [(re.compile(p), text, level) for p, text, level in (
+    (r"started - ", "Started", ""),
+    (r"no Roblox window", "Waiting for Roblox", "~"),
+    (r"window made 16:9", "Made the Roblox window 16:9", ""),
+    (r"the Roblox window is not 16:9", "The Roblox window is not 16:9, it may miss things", "~"),
+    (r"Roblox is not in front", "Paused: click into Roblox to go on", "~"),
+    (r"Roblox is in front again", "Going on", ""),
+    (r"waiting - set up", "Waiting for a mission", ""),
+    (r"the new mission is loaded -> starting run (\d+)", r"Run \1 started", ""),
+    (r"mission over: run (\d+)", r"Run \1 done", ""),
+    (r"\d+ RETRYs done", "Going back to the menu", ""),
+    (r"the connection is gone", "Connection lost, rejoining", "~"),
+    (r"menu: back in the game", "Connected again", ""),
+    (r"failure \d+/\d+", "Got stuck, trying again", "~"),
+    (r"STOPPED: (?:Stop button|stop key pressed)$", "Stopped", ""),
+    (r"STOPPED: \d+ failures in a row", "Stopped: got stuck too often", "!"),
+    (r"STOPPED: could not get from the menu", "Stopped: could not start the mission from the menu", "!"),
+    (r"STOPPED: (.+)", r"Stopped: \1", "~"),
+    (r"finished: (\d+) runs", r"Runs done: \1", ""),
+    (r"webhook not sent: (.+)", r"Webhook not sent: \1", "~"),
+    (r"error in state ", "Something went wrong, going on", "~"),
+    (r"crashed", "The macro crashed. The details are in the logs folder.", "!"),
+)]
+
+
+def activity(message, error=False):
+    """A line of the log in short for the window ("!" = red, "~" = orange), or None when it is only for the log file."""
+    for pattern, text, level in ACTIVITY:
+        m = pattern.match(message)
+        if m:
+            return level + "\x00" + m.expand(text)
+    return "!\x00" + message if error else None
+
+
+class QueueHandler(logging.Handler):
+    def __init__(self, q):
+        super().__init__()
+        self.q = q
+
+    def emit(self, record):
+        try:
+            line = activity(record.getMessage(), record.levelno >= logging.ERROR)
+            if line:
+                self.q.put_nowait(line)
+        except Exception:
+            pass
+
+
+class App:
+    def __init__(self, root):
+        self.root = root
+        self.logq = queue.Queue()
+        self.worker = None
+        self.runner = None
+        self.safety = None
+        self.found = None           # a newer version on GitHub
+        self.updating = False
+        self.stop_wanted = False    # STOP pressed before there was anything to stop yet
+        self.started_at = None
+        self.cfg = config.load()
+        self._build()
+        self._load_settings()
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        if IS_WINDOWS:
+            threading.Thread(target=self._watch_start_key, daemon=True).start()
+        self.root.after(200, self._poll)
+        self.say("Ready")
+        self.root.after(1500, lambda: self._look_for_update(quiet=True))
+
+    # ------------------------------------------------------------------ layout
+    def _build(self):
+        r = self.root
+        r.title("AOTR Macro")
+        r.configure(bg=BG)
+        r.minsize(480, 520)
+        st = ttk.Style(r)
+        st.theme_use("clam")
+        st.configure(".", background=BG, foreground=FG, fieldbackground=PANEL, font=("Segoe UI", 10))
+        st.configure("Panel.TFrame", background=PANEL)
+        st.configure("Panel.TLabel", background=PANEL, foreground=FG)
+        st.configure("Muted.TLabel", background=PANEL, foreground=MUTED, font=("Segoe UI", 9))
+        st.configure("Value.TLabel", background=PANEL, foreground=FG, font=("Segoe UI", 11, "bold"))
+        st.configure("Title.TLabel", background=BG, foreground=ACCENT, font=("Segoe UI", 18, "bold"))
+        st.configure("Sub.TLabel", background=BG, foreground=MUTED, font=("Segoe UI", 9))
+        st.configure("TCheckbutton", background=PANEL, foreground=FG)
+        st.map("TCheckbutton", background=[("active", PANEL)])
+        st.configure("TButton", background="#2c303a", foreground=FG, borderwidth=0, padding=6)
+        st.map("TButton", background=[("active", "#3a3f4b"), ("disabled", "#23262e")],
+               foreground=[("disabled", "#5c6170")])
+        st.configure("TCombobox", fieldbackground="#2c303a", background="#3a3f4b", foreground=FG,
+                     arrowcolor=FG, bordercolor=PANEL, padding=5)
+        st.map("TCombobox", background=[("active", "#4a505e"), ("readonly", "#3a3f4b")], fieldbackground=[("disabled", "#23262e"), ("readonly", "#2c303a")],
+               foreground=[("disabled", "#5c6170"), ("readonly", FG)],
+               selectbackground=[("readonly", "#2c303a")], selectforeground=[("readonly", FG)])
+        for opt, col in (("background", "#2c303a"), ("foreground", FG),
+                         ("selectBackground", ACCENT), ("selectForeground", BG)):
+            r.option_add(f"*TCombobox*Listbox.{opt}", col)
+        st.configure("TNotebook", background=BG, borderwidth=0, bordercolor=BG, lightcolor=BG, darkcolor=BG, tabmargins=0)
+        st.configure("TNotebook.Tab", background=PANEL, foreground=MUTED, borderwidth=0, bordercolor=BG, lightcolor=PANEL,
+                     darkcolor=PANEL, focuscolor=PANEL, padding=(18, 7), font=("Segoe UI", 10, "bold"))
+        st.map("TNotebook.Tab", background=[("selected", "#2c303a")], foreground=[("selected", ACCENT)],
+               lightcolor=[("selected", "#2c303a")], padding=[("selected", (18, 7))], expand=[("selected", (0, 0, 0, 0))])
+
+        head = ttk.Frame(r)
+        head.pack(fill="x", padx=16, pady=(14, 6))
+        ttk.Label(head, text="AOTR Macro", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(head, text="F6 starts  ·  F12 stops", style="Sub.TLabel").pack(anchor="w")
+
+        btns = tk.Frame(r, bg=BG)
+        btns.pack(fill="x", padx=16, pady=4)
+        self.start_btn = tk.Button(btns, text="▶  START", command=self.start, bg=GREEN, fg="white",
+                                   activebackground="#37b24d", activeforeground="white", relief="flat",
+                                   font=("Segoe UI", 13, "bold"), height=2, cursor="hand2")
+        self.start_btn.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.stop_btn = tk.Button(btns, text="■  STOP", command=self.stop, bg="#3a3f4b", fg="#9aa0ad",
+                                  activebackground="#e03131", activeforeground="white", relief="flat",
+                                  font=("Segoe UI", 13, "bold"), height=2, state="disabled")
+        self.stop_btn.pack(side="left", fill="x", expand=True, padx=(6, 0))
+
+        # what happened last, below the tabs: visible on every one of them
+        self.note_var = tk.StringVar()
+        self.note = ttk.Label(r, textvariable=self.note_var, style="Sub.TLabel")
+        self.note.pack(side="bottom", anchor="w", padx=16, pady=(2, 10))
+        self.tabs = ttk.Notebook(r)
+        self.tabs.pack(fill="both", expand=True, padx=16, pady=(4, 0))
+        home, macro, hook, sett = (ttk.Frame(self.tabs) for _ in range(4))
+        for page, text in ((home, "Home"), (macro, "Macro"), (hook, "Webhook"), (sett, "Settings")):
+            self.tabs.add(page, text=text)
+
+        def panel(page, pady=4):
+            f = ttk.Frame(page, style="Panel.TFrame", padding=(12, 8))
+            f.pack(fill="x", pady=pady)
+            return f
+
+        def number(f, row, text, var, low, high, step):
+            ttk.Label(f, text=text, style="Panel.TLabel").grid(row=row, column=0, sticky="w", pady=3)
+            tk.Spinbox(f, from_=low, to=high, increment=step, textvariable=var, width=6, bg="#2c303a", fg=FG,
+                       buttonbackground="#2c303a", relief="flat", insertbackground=FG).grid(row=row, column=1, sticky="w", padx=8)
+
+        def save_button(page):
+            ttk.Button(page, text="Save", command=self.save_settings).pack(anchor="e", pady=4)
+
+        # -- Home
+        # status
+        stat = ttk.Frame(home, style="Panel.TFrame", padding=(12, 8))
+        stat.pack(fill="x", padx=0, pady=(8, 4))
+        self.vars = {k: tk.StringVar(value=v) for k, v in (("status", "Idle"), ("runs", "-"), ("time", "-"))}
+        for col, (label, key) in enumerate((("Status", "status"), ("Runs", "runs"), ("Time", "time"))):
+            ttk.Label(stat, text=label, style="Muted.TLabel").grid(row=0, column=col, sticky="w", padx=6)
+            ttk.Label(stat, textvariable=self.vars[key], style="Value.TLabel").grid(row=1, column=col, sticky="w", padx=6)
+        for c, width in enumerate((200, 110, 90)):  # nothing moves when a text gets longer
+            stat.columnconfigure(c, weight=1, minsize=width)
+
+        # log
+        logf = ttk.Frame(home, style="Panel.TFrame", padding=(8, 8))
+        logf.pack(fill="both", expand=True, pady=(4, 0))
+        self.text = tk.Text(logf, height=11, width=54, bg="#111317", fg="#c9ccd4", relief="flat", wrap="word",
+                            font=("Consolas", 9), state="disabled", insertbackground=FG)
+        sb = ttk.Scrollbar(logf, command=self.text.yview)
+        self.text.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.text.pack(side="left", fill="both", expand=True)
+        self.text.tag_configure("warn", foreground="#ffa94d")
+        self.text.tag_configure("err", foreground="#ff6b6b")
+
+        # -- Macro
+        pick = ttk.Frame(macro, style="Panel.TFrame", padding=(12, 8))
+        pick.pack(fill="x", pady=(8, 4))
+        ttk.Label(pick, text="Macro", style="Panel.TLabel").grid(row=0, column=0, sticky="w")
+        self.macro_var = tk.StringVar()
+        self.macro_box = ttk.Combobox(pick, textvariable=self.macro_var, state="readonly", width=26,
+                                      values=config.macros(self.cfg), font=("Segoe UI", 11, "bold"))
+        self.macro_box.grid(row=0, column=1, sticky="ew", padx=(12, 0))
+        self.macro_box.bind("<<ComboboxSelected>>", self.choose_macro)
+        pick.columnconfigure(1, weight=1)
+
+        # combos
+        comb = ttk.Frame(macro, style="Panel.TFrame", padding=(12, 8))
+        comb.pack(fill="x", pady=4)
+        self.combo_vars = {}
+        for row, (key, (label, slots)) in enumerate(COMBOS.items()):
+            ttk.Label(comb, text=label, style="Panel.TLabel").grid(row=row, column=0, sticky="w", pady=3)
+            self.combo_vars[key] = [tk.StringVar(value=NO_SLOT) for _ in range(COMBO_LENGTH)]
+            for i, var in enumerate(self.combo_vars[key]):
+                box = ttk.Combobox(comb, textvariable=var, state="readonly", width=3, values=[NO_SLOT, *slots])
+                box.grid(row=row, column=i + 1, padx=(8 if i == 0 else 3, 0))
+                box.bind("<<ComboboxSelected>>", self.choose_combo)
+        fight = panel(macro)
+        self.shift_var, self.gather_var = tk.IntVar(), tk.BooleanVar()
+        number(fight, 0, "Transform at (%)", self.shift_var, 10, 100, 5)
+        self.gather_box = ttk.Checkbutton(fight, text="Gather titans first", variable=self.gather_var)
+        self.gather_box.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        save_button(macro)
+
+        # -- Webhook. The link is a password of sorts: never shown, never in config.json or the log
+        link = panel(hook, (8, 4))
+        ttk.Label(link, text="Discord webhook link", style="Panel.TLabel").pack(anchor="w")
+        self.webhook_var = tk.StringVar(value=rewards.link())
+        tk.Entry(link, textvariable=self.webhook_var, show="\u2022", bg="#2c303a", fg=FG, relief="flat",
+                 insertbackground=FG).pack(fill="x", pady=(6, 8), ipady=5)
+        ttk.Label(link, text="Sends your rewards after every run. Leave it empty to turn it off.", style="Muted.TLabel").pack(anchor="w")
+        row = ttk.Frame(hook)
+        row.pack(anchor="e", pady=4)
+        ttk.Button(row, text="Test", command=self.test_webhook).pack(side="left", padx=(0, 6))
+        ttk.Button(row, text="Save", command=self.save_settings).pack(side="left")
+
+        # -- Settings
+        runs = panel(sett, (8, 4))
+        self.runs_var, self.menu_var = tk.IntVar(), tk.IntVar()
+        self.difficulty_var = tk.StringVar()
+        ttk.Label(runs, text="Difficulty", style="Panel.TLabel").grid(row=0, column=0, sticky="w", pady=3)
+        ttk.Combobox(runs, textvariable=self.difficulty_var, state="readonly", width=10,
+                     values=[d.title() for d in DIFFICULTIES]).grid(row=0, column=1, sticky="w", padx=8)
+        number(runs, 1, "Stop after (runs, 0 = never)", self.runs_var, 0, 10000, 10)
+        number(runs, 2, "Back to menu after (retries, 0 = never)", self.menu_var, 0, 1000, 1)
+        save_button(sett)
+        tools = panel(sett)
+        self.frames_var = tk.BooleanVar()
+        ttk.Checkbutton(tools, text="Save debug pictures", variable=self.frames_var).grid(row=0, column=0, columnspan=4, sticky="w")
+        self.rec_btn = ttk.Button(tools, text="Record", command=self.toggle_record)
+        for i, button in enumerate((ttk.Button(tools, text="Open logs", command=self.open_logs),
+                                    ttk.Button(tools, text="Test picture", command=self.test_picture),
+                                    ttk.Button(tools, text="Calibrate", command=self.calibrate), self.rec_btn)):
+            button.grid(row=1, column=i, sticky="ew", padx=(0 if i == 0 else 4, 0), pady=(6, 0))
+            tools.columnconfigure(i, weight=1, uniform="tools")
+        news = panel(sett)
+        ttk.Label(news, text=f"Version {update.installed()}", style="Panel.TLabel").pack(side="left")
+        self.update_btn = ttk.Button(news, text="Check for updates", command=self.update_clicked)
+        self.update_btn.pack(side="right")
+
+    # ----------------------------------------------------------------- updates
+    def update_clicked(self):
+        """First click looks for a newer version, the second one gets it."""
+        if self.updating:
+            return
+        if not self.found:
+            self.say("Looking for a new version...")
+            return self._look_for_update()
+        if self.worker and self.worker.is_alive():
+            return self.say("Stop the macro first.", "warn")
+        if not self.save_settings(quiet=True):
+            return
+        self.updating = True    # START does nothing until it is over
+        self.update_btn.configure(text="Updating...", state="disabled")
+        self.say(f"Getting version {self.found['version']}. The window opens again by itself.")
+        self._in_background(lambda: update.install(self.found), self._updated)
+
+    def _look_for_update(self, quiet=False):
+        self.update_btn.configure(state="disabled")
+
+        def done(found, problem):
+            self.update_btn.configure(state="normal")
+            self.found = found
+            if found:
+                self.update_btn.configure(text=f"Update to {found['version']}")
+                news = next((line.strip(" *-") for line in found["notes"].splitlines() if line.strip(" *-") and line[0] != "#"), "")
+                self.say(f"Version {found['version']} is out" + (f": {news[:120]}" if news else "")
+                         + ". Settings > Update.", "warn")
+            elif not quiet:
+                self.say(f"No update: {problem}" if problem else "You have the newest version.", "warn" if problem else None)
+        self._in_background(update.newest, done)
+
+    def _in_background(self, job, done):
+        """done(result, what went wrong) is called in the window's own thread."""
+        def run():
+            result = problem = None
+            try:
+                result = job()
+            except update.UpdateError as exc:
+                problem = str(exc)
+            except Exception as exc:
+                problem = f"{type(exc).__name__}: {exc}"
+            self.root.after(0, lambda: done(result, problem))
+        threading.Thread(target=run, daemon=True).start()
+
+    def _updated(self, _result, problem):
+        if problem is None:
+            try:
+                update.restart()
+            except OSError:
+                return self.say("Updated. Please close this window and open it again.", "warn")
+            return self.root.destroy()
+        self.updating = False
+        self.update_btn.configure(text=f"Update to {self.found['version']}", state="normal")
+        self.say(f"Not updated: {problem}. Nothing was changed.", "err")
+
+    # ---------------------------------------------------------------- settings
+    def choose_macro(self, _event=None):
+        """Another macro in the dropdown: keep the settings of the old one, load those of the new one."""
+        name = self.macro_var.get()
+        if name == self.cfg.get("macro"):
+            return
+        if not self.save_settings(quiet=True):
+            self.macro_var.set(self.cfg.get("macro", ""))
+            return
+        config.use_macro(self.cfg, name)
+        self._write_config(self.cfg)
+        self._load_settings()
+        self.macro_box.selection_clear()
+        self.say(f"Macro: {name}")
+
+    def _combo(self, key):
+        return [v.get() for v in self.combo_vars[key] if v.get() != NO_SLOT]
+
+    def choose_combo(self, event):
+        """A slot of a combo was changed: save it right away, a running macro uses it from now on."""
+        event.widget.selection_clear()
+        if self.save_settings(quiet=True):
+            self._load_settings()  # closes gaps
+            self.say("Combo saved")
+
+    @staticmethod
+    def _write_config(cfg):
+        with open(ROOT / "config.json", "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh, indent=2, ensure_ascii=False)
+
+    def _load_settings(self):
+        self.macro_var.set(self.cfg.get("macro", ""))
+        self.shift_var.set(int(round(self.cfg["combat"]["shift_at_fraction"] * 100)))
+        self.runs_var.set(int(self.cfg["mission"]["max_runs"]))
+        self.menu_var.set(int(self.cfg["mission"].get("menu_after_retries", 0)))
+        self.difficulty_var.set(str(self.cfg["mission"].get("difficulty", "")).title())
+        self.frames_var.set(bool(self.cfg["safety"].get("save_debug_frames", True)))
+        self.gather_var.set(bool(self.cfg["combat"].get("gather", True)))
+        for key, boxes in self.combo_vars.items():
+            combo = [str(x) for x in self.cfg["keys"].get(key, [])]
+            for i, var in enumerate(boxes):
+                var.set(combo[i] if i < len(combo) else NO_SLOT)
+        self.gather_box.configure(state="normal" if self.cfg["mission"]["map"] == "OUTSKIRTS" else "disabled")
+
+    def save_settings(self, quiet=False):
+        try:
+            shift = max(10, min(100, int(self.shift_var.get())))
+            runs = max(0, int(self.runs_var.get()))
+            menu = max(0, int(self.menu_var.get()))
+        except (tk.TclError, ValueError):
+            messagebox.showwarning("AOTR Macro", "Please enter whole numbers only.")
+            return False
+        if not rewards.save_link(self.webhook_var.get()):
+            messagebox.showwarning("AOTR Macro", "That is not a Discord webhook link.")
+            return False
+        cfg = config.load()  # re-read: keep any hand edits to config.json
+        cfg["combat"]["shift_at_fraction"] = shift / 100
+        mission = {"max_runs": runs, "menu_after_retries": menu, "difficulty": self.difficulty_var.get().upper()}
+        cfg["mission"].update(mission)
+        cfg["safety"]["save_debug_frames"] = bool(self.frames_var.get())
+        cfg["combat"]["gather"] = bool(self.gather_var.get())
+        for key in COMBOS:
+            cfg["keys"][key] = self._combo(key)
+        config.remember_macro(cfg)
+        self._write_config(cfg)
+        self.cfg = cfg
+        if self.runner:  # the running macro picks these up straight away
+            self.runner.cfg["combat"]["shift_at_fraction"] = shift / 100
+            self.runner.cfg["mission"].update(mission)
+            self.runner.cfg["safety"]["save_debug_frames"] = log.PICTURES[0] = bool(self.frames_var.get())
+            self.runner.cfg["combat"]["gather"] = bool(self.gather_var.get())
+            for key in COMBOS:
+                self.runner.cfg["keys"][key] = self._combo(key)
+        if not quiet:
+            self.say("Settings saved")
+        return True
+
+    # ------------------------------------------------------------- start/stop
+    def _watch_start_key(self):
+        import ctypes
+        get = ctypes.windll.user32.GetAsyncKeyState
+        was = False
+        while True:
+            down = bool(get(VK_F6) & 0x8000)
+            if down and not was:
+                self.root.after(0, lambda: self.start(from_hotkey=True))
+            was = down
+            time.sleep(0.05)
+
+    def start(self, from_hotkey=False):
+        if self.updating or self.worker and self.worker.is_alive():
+            return
+        if not self.save_settings(quiet=True):
+            return
+        hwnd = capture.find_roblox()
+        if hwnd is None:
+            self.say("No Roblox window found. Open Roblox first (not minimised).", "err")
+            return
+        if not from_hotkey:
+            self._focus_roblox(hwnd)
+        self.start_btn.configure(state="disabled", bg="#2b5f36")
+        self.stop_btn.configure(state="normal", bg=RED, fg="white", cursor="hand2")
+        self.macro_box.configure(state="disabled")
+        self.vars["status"].set("Starting")
+        self.started_at = time.monotonic()
+        self.stop_wanted = False
+        self.worker = threading.Thread(target=self._run, daemon=True)
+        self.worker.start()
+
+    def _focus_roblox(self, hwnd):
+        if not IS_WINDOWS:
+            return
+        import ctypes
+        u = ctypes.windll.user32
+        if u.IsIconic(hwnd):
+            u.ShowWindow(hwnd, 9)  # restore
+        u.SetForegroundWindow(hwnd)
+
+    def _run(self):
+        lg = None
+        try:
+            cfg = config.load()
+            vision.set_regions(cfg)
+            qh = QueueHandler(self.logq)
+            lg = log.setup(cfg["safety"]["log_dir"], extra_handlers=[qh])
+            from aotr.inputs import Input
+            from aotr.runner import Runner
+            from aotr.safety import EmergencyStop, Safety
+            try:
+                reader = vision.Reader(cfg)
+            except Exception:
+                lg.error("Tesseract (the text reader) was not found. Install it (winget install "
+                         "UB-Mannheim.TesseractOCR) or put the path of tesseract.exe in config.json -> ocr.tesseract_cmd")
+                return
+            cap = capture.WindowCapture()
+            if not cap.refresh():
+                lg.error("No Roblox window found.")
+                return
+            self.safety = Safety(cfg["safety"]["stop_key"])
+            if self.stop_wanted:
+                self.safety.request_stop("Stop button")
+            inp = Input(self.safety, cap)
+            runner = Runner(cfg, cap, inp, self.safety, reader)
+            self.runner = runner
+            try:
+                self.safety.sleep(1.0)  # let Roblox come to the front
+            except EmergencyStop:
+                return
+            runner.run()
+        except Exception as exc:
+            msg = "".join(traceback.format_exception(exc))
+            (lg or logging.getLogger("aotr")).error("crashed: %s", msg)
+        finally:
+            self.root.after(0, self._stopped)
+
+    def stop(self):
+        self.stop_wanted = True
+        safety = self.safety
+        if safety:
+            safety.request_stop("Stop button")
+        self.vars["status"].set("Stopping")
+
+    def _stopped(self):
+        self.runner_last = self.runner
+        self.runner = None
+        self.safety = None
+        self.start_btn.configure(state="normal", bg=GREEN)
+        self.macro_box.configure(state="readonly")
+        self.stop_btn.configure(state="disabled", bg="#3a3f4b", fg="#9aa0ad", cursor="")
+        self.vars["status"].set("Stopped")
+
+    # ------------------------------------------------------------------ tools
+    def test_picture(self):
+        if self.worker and self.worker.is_alive():
+            self.say("Stop the macro first.", "warn")
+            return
+        hwnd = capture.find_roblox()
+        if hwnd is None:
+            self.say("No Roblox window found.", "err")
+            return
+        self._focus_roblox(hwnd)
+        self.say("Taking a test picture in 2 s...")
+
+        def job():
+            try:
+                time.sleep(2)
+                cfg = config.load()
+                vision.set_regions(cfg)
+                from main import describe
+                try:
+                    reader = vision.Reader(cfg)
+                except Exception:
+                    reader = None
+                cap = capture.WindowCapture()
+                frame = cap.grab()
+                if frame is None:
+                    self.logq.put("!\x00Could not take a picture of Roblox.")
+                    return
+                lines, out = describe(frame, cfg, reader)
+                log.save_frame(frame, "raw")
+                reg = log.save_frame(out, "regions")
+                log.flush()
+                (reg.parent / (reg.stem + ".txt")).write_text("\n".join(lines), encoding="utf-8")
+                self.logq.put("\x00Test picture saved")
+            except Exception as exc:
+                self.logq.put(f"!\x00Test picture failed: {exc}")
+        threading.Thread(target=job, daemon=True).start()
+
+    def test_webhook(self):
+        """Save the link and send a short message to it."""
+        if not self.webhook_var.get().strip():
+            self.say("Paste a webhook link first", "warn")
+            return
+        if not self.save_settings(quiet=True):
+            return
+        url = rewards.link()
+
+        def job():
+            why = rewards.send(url, {"username": "AOTR Macro", "content": "The webhook works. Your rewards will show up here."})
+            self.logq.put(f"~\x00Webhook not sent: {why}" if why else "\x00Webhook works")
+        threading.Thread(target=job, daemon=True).start()
+
+    def calibrate(self):
+        """Measure the mouse sensitivity in game and save it (combat.mouse_units_per_pixel)."""
+        if self.worker and self.worker.is_alive():
+            self.say("Stop the macro first.", "warn")
+            return
+        hwnd = capture.find_roblox()
+        if hwnd is None:
+            self.say("No Roblox window found.", "err")
+            return
+        self._focus_roblox(hwnd)
+        self.say("Calibrating: be in a mission, stand still")
+
+        def job():
+            from aotr.calibrate import measure
+            from aotr.inputs import Input, RobloxNotInFront
+            from aotr.safety import EmergencyStop, Safety
+            safety = Safety(self.cfg["safety"]["stop_key"])
+            try:
+                time.sleep(2)
+                cap = capture.WindowCapture()
+                cap.refresh()
+                inp = Input(safety, cap)
+                r = measure(cap, inp, safety, say=lambda _text: None)
+                if r is None:
+                    self.logq.put("!\x00Calibration failed: is shift lock on?")
+                    return
+                cfg = config.load()
+                cfg["combat"]["mouse_units_per_pixel"], cfg["combat"]["mouse_units_per_pixel_y"] = (round(v, 4) for v in r)
+                with open(ROOT / "config.json", "w", encoding="utf-8") as fh:
+                    json.dump(cfg, fh, indent=2)
+                self.cfg = cfg
+                self.logq.put("\x00Calibrated")
+            except RobloxNotInFront:
+                self.logq.put("!\x00Calibration stopped: Roblox was not in front.")
+            except EmergencyStop:
+                self.logq.put("~\x00Calibration stopped.")
+            except Exception as exc:
+                self.logq.put(f"!\x00Calibration failed: {exc}")
+            finally:
+                safety.request_stop("calibration done")
+        threading.Thread(target=job, daemon=True).start()
+
+    def toggle_record(self):
+        """Save a picture of Roblox every 2 s while you play yourself (training pictures for the titan finder)."""
+        if getattr(self, "_rec_stop", None) is not None:
+            self._rec_stop.set()
+            return
+        if capture.find_roblox() is None:
+            self.say("No Roblox window found.", "err")
+            return
+        stop = self._rec_stop = threading.Event()
+        folder = ROOT / "logs" / "record" / time.strftime("%Y%m%d_%H%M%S")
+        folder.mkdir(parents=True, exist_ok=True)
+        self.rec_btn.configure(text="Stop recording")
+        self.say("Recording while you play")
+        limit = 300
+
+        def job():
+            import cv2
+            n = 0
+            try:
+                cap = capture.WindowCapture()
+                cap.refresh()
+                while not stop.is_set() and n < limit:
+                    if capture.roblox_in_front(cap.hwnd):  # only Roblox, never other windows on top
+                        frame = cap.grab()
+                        if frame is not None:
+                            cv2.imwrite(str(folder / f"{n:04d}.jpg"), frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                            n += 1
+                    stop.wait(2.0)
+            except Exception as exc:
+                self.logq.put(f"!\x00Recording failed: {exc}")
+            finally:
+                self.logq.put(f"\x00Recording saved, {n} pictures")
+                self.root.after(0, self._record_stopped)
+        threading.Thread(target=job, daemon=True).start()
+
+    def _record_stopped(self):
+        self._rec_stop = None
+        self.rec_btn.configure(text="Record")
+
+    def open_logs(self):
+        d = ROOT / self.cfg["safety"].get("log_dir", "logs")
+        d.mkdir(exist_ok=True)
+        if IS_WINDOWS:
+            os.startfile(d)
+        else:
+            self.say(str(d))
+
+    # ------------------------------------------------------------------- loop
+    def say(self, msg, level=""):
+        self.logq.put(("!" if level == "err" else "~" if level == "warn" else "") + "\x00" + msg)
+
+    def _append(self, line):
+        tag = ""
+        if "\x00" in line:
+            flag, line = line.split("\x00", 1)
+            tag = {"!": "err", "~": "warn"}.get(flag, "")
+            self.note_var.set(line)
+            self.note.configure(foreground={"err": "#ff6b6b", "warn": "#ffa94d"}.get(tag, MUTED))
+            line = time.strftime("%H:%M:%S ") + line
+        self.text.configure(state="normal")
+        self.text.insert("end", line + "\n", tag)
+        if int(self.text.index("end-1c").split(".")[0]) > 2000:
+            self.text.delete("1.0", "500.0")
+        self.text.configure(state="disabled")
+        self.text.see("end")
+
+    def _poll(self):
+        try:
+            while True:
+                self._append(self.logq.get_nowait())
+        except queue.Empty:
+            pass
+        rn = self.runner
+        if rn is not None:
+            from aotr.runner import ACTIVE_STATES
+            waiting = not rn.cfg["mission"].get("auto_menus") and rn.state not in ACTIVE_STATES
+            status = {"IN_MISSION": "Fighting", "MISSION_END": "Mission done", "LOADING": "Loading",
+                      "MENU": "In the menu"}.get(rn.state, "Waiting for a mission" if waiting else "Running")
+            if rn.state == "MENU" and rn.menu.lost:
+                status = "Rejoining"
+            elif rn.state == "IN_MISSION" and rn.combat.last_action in ("shift", "shifting"):
+                status = "Transforming"
+            if self.vars["status"].get() != "Stopping":
+                self.vars["status"].set(status)
+            most = rn.cfg["mission"]["max_runs"]
+            self.vars["runs"].set(f"{rn.runs} / {most}" if most else str(rn.runs))
+            secs = int(time.monotonic() - self.started_at)
+            self.vars["time"].set(f"{secs // 3600}:{secs // 60 % 60:02d}:{secs % 60:02d}")
+        self.root.after(250, self._poll)
+
+    def on_close(self):
+        if self.worker and self.worker.is_alive():
+            self.stop()
+            self.worker.join(timeout=3)
+        self.root.destroy()
+
+
+def main():
+    root = tk.Tk()
+    try:
+        App(root)
+        root.mainloop()
+    except Exception:
+        crash = ROOT / "logs" / "gui_crash.txt"
+        crash.parent.mkdir(exist_ok=True)
+        crash.write_text(traceback.format_exc(), encoding="utf-8")
+        messagebox.showerror("AOTR Macro", f"The window crashed. Details saved in {crash}")
+
+
+if __name__ == "__main__":
+    main()

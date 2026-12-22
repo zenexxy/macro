@@ -1,0 +1,402 @@
+"""The farm loop: a state machine driven by what is on screen.
+Every screen has a timeout; a stuck screen gets one recovery try (Esc / Back) and counts as a failure.
+After ``max_consecutive_failures`` in a row the macro stops safely instead of guessing."""
+import threading
+import time
+
+from . import capture, log, rewards, vision
+from .combat import Combat
+from .inputs import RobloxNotInFront
+from .menu import Menu
+from .offline import Offline
+from .rewards import Rewards
+from .safety import EmergencyStop
+from .start import Start
+
+
+# States the macro acts in when you set the mission up yourself (mission.auto_menus false)
+ACTIVE_STATES = {"IN_MISSION", "MISSION_END", "LOADING"}
+
+
+class Runner:
+    def __init__(self, cfg, cap, inp, safety, reader):
+        self.cfg, self.cap, self.inp, self.safety, self.reader = cfg, cap, inp, safety, reader
+        self.combat = Combat(cfg, inp, safety)
+        self.combat.kills.reader = reader
+        self.rewards = Rewards(reader)   # what every run gave, to a Discord webhook
+        self.start = Start(cfg, cap, inp, safety)
+        self.log = log.get()
+        self.state = "UNKNOWN"
+        self.state_since = time.monotonic()
+        self.runs = 0
+        self.failures = 0
+        self.last_identify = 0.0
+        self._id_thread = None
+        self._id_result = None
+        self.started_at = time.monotonic()
+        self._mission_stats = {}
+        self._last_report = 0.0
+        self._last_snapshot = 0.0
+        self._calibrate_next = cfg["combat"].get("auto_calibrate", True)
+        self._new_mission = True    # wait until it is completely loaded before doing anything
+        self._fresh = False         # this mission was loaded while we watched: we stand on the start platform
+        self._loaded_since = None   # everything of the HUD is there since then
+        self._reloading = None      # RETRY was pressed: when. Until the new mission is there only its HUD matters
+        self._counted_end = None
+        self._retry = {"clicks": 0, "at": -99.0, "starting": False}
+        self.retries = 0            # RETRYs since we were last in the menu
+        self.offline = Offline(cfg, reader)
+        self.menu = Menu(cfg, inp, safety, reader, self.offline)
+        self._menu_tries = 0
+        self._fitted = False
+
+    # ---------------------------------------------------------------------------
+    def run(self):
+        self.log.info("started - F12 stops everything")
+        log.PICTURES[0] = self.cfg["safety"].get("save_debug_frames", True)
+        try:
+            while not self._enough():
+                self.safety.check()
+                frame = self.cap.grab()
+                if frame is None:
+                    self.log.warning("no Roblox window - waiting")
+                    self.safety.sleep(2); continue
+                try:
+                    if not self._fitted:
+                        self._fit_window()
+                        continue
+                    self.step(frame)
+                    if getattr(self, "_paused", False):
+                        self._paused = False
+                        self.log.info("Roblox is in front again - going on")
+                except RobloxNotInFront:
+                    self.inp.release_all()
+                    self.combat._stop_moving()
+                    if not getattr(self, "_paused", False):
+                        self._paused = True
+                        self.log.info("Roblox is not in front - paused (click into Roblox to go on)")
+                    self.safety.progress()
+                    self.safety.sleep(1)
+                    continue
+                except EmergencyStop:
+                    raise
+                except Exception as exc:  # one bad tick never ends the run
+                    self.log.exception("error in state %s: %s", self.state, exc)
+                    self._fail(frame, f"exception {exc}")
+                if self.safety.stalled_for() > self.cfg["safety"]["stall_seconds"]:
+                    self._fail(frame, "nothing happened for a long time")
+                    self.safety.progress()
+        except EmergencyStop as e:
+            self.log.info("STOPPED: %s", e)
+        finally:
+            self.inp.release_all()
+            self.rewards.wait(8)
+            log.flush()
+            self.log.info("finished: %d runs", self.runs)
+
+    def _fit_window(self):
+        """Once, as soon as Roblox is in front: see which screen this is, and make the window 16:9 when it isn't."""
+        hwnd, fit = getattr(self.cap, "hwnd", None), self.cfg["mission"].get("fit_window", True)
+        if hwnd and capture.IS_WINDOWS:
+            if not capture.roblox_in_front(hwnd):
+                raise RobloxNotInFront()
+            self._fitted = True         # one try, whatever comes of it
+            before = after = tuple(self.cap.rect[2:])
+            if fit:
+                before, after = capture.fit_window(hwnd, lambda: self.inp.tap("f11"), self.safety.sleep)
+            self.log.info("Roblox is %dx%d, display scaling %d %%", *before, capture.scaling(hwnd))
+            if after != before:
+                self.log.info("window made 16:9: %dx%d", *after)
+            if abs(after[0] / after[1] / capture.WIDE - 1) > .02:
+                self.log.warning("the Roblox window is not 16:9, so the macro may not find everything on it")
+        self._fitted = True
+
+    # ---------------------------------------------------------------------------
+    def step(self, frame):
+        now = time.monotonic()
+        if self.state != "MENU" and self.offline.check(frame):
+            self._lost(frame)
+        if self.state == "MENU":
+            return self._through_menu(frame)
+        if self.state == "IN_MISSION":
+            # OCR takes seconds: while fighting, the screen check runs in the background
+            # so the fight never waits for it
+            screen = vision.end_screen(frame) and "MISSION_END" or self._identify_background(frame)
+        elif vision.end_screen(frame):
+            screen = "MISSION_END"
+        elif self._reloading is not None and now - self._reloading < self.cfg["mission"].get("reload_seconds", 90):
+            # between RETRY and the new mission: reading text takes seconds, the bars of the new mission are enough
+            screen = "IN_MISSION" if vision.hud_visible(frame) else None
+        else:
+            screen = vision.identify(frame, self.reader, prefer=self._likely_next())
+        if screen == "MISSION_END" and self.state == "IN_MISSION" and vision.hud_visible(frame):
+            screen = None  # words that looked like it, but we are still fighting
+        if screen and screen != "UNKNOWN" and screen != self.state:
+            self._enter(screen)
+        if not self.cfg["mission"].get("auto_menus", False) and self.state not in ACTIVE_STATES:
+            # You set up the mission yourself: outside a mission the macro only watches.
+            if not getattr(self, "_told_waiting", False):
+                self.log.info("waiting - set up the mission and press Start; the macro takes over in the mission")
+                self._told_waiting = True
+            self.safety.progress()  # waiting for you is not a stall
+            self.safety.sleep(1.0)
+            return
+        self._told_waiting = False
+        if self.state not in ACTIVE_STATES and self.state != "UNKNOWN":
+            self.menu.begin()
+            return self._enter("MENU")
+        timeout = self.cfg["timeouts_seconds"].get(self.state, 30)
+        if now - self.state_since > timeout:
+            self._fail(frame, f"{self.state} took longer than {timeout} s")
+            self._recover()
+            self._enter("UNKNOWN")
+            return
+        handler = getattr(self, "on_" + self.state.lower(), None)
+        if handler:
+            handler(frame)
+        else:
+            self.safety.sleep(0.3)
+
+    def _lost(self, frame):
+        """The connection is gone, whatever we were doing: rejoin, and through the menu into the same mission again."""
+        self.log.warning("the connection is gone: %s", self.offline.last["text"])
+        log.save_frame(frame, "offline", ext="jpg", keep=10)
+        self.inp.release_all()
+        self.combat._stop_moving()
+        self.combat.reset()
+        self._calibrate_next = self.cfg["combat"].get("auto_calibrate", True)
+        self._new_mission, self._loaded_since, self._reloading = True, None, None
+        self._menu_tries = 0
+        self.menu.begin(out=True)
+        self._enter("MENU")
+
+    def _through_menu(self, frame):
+        """After enough RETRYs: LEAVE, and through the menu into the same mission again (menu.py). Also after rejoining."""
+        said = self.menu.step(frame)
+        now = time.monotonic()
+        if said == "done":
+            self.retries = self._menu_tries = 0
+            self._ok()
+            self._reloading = now if self.menu.started else None
+            self.state_since = now
+            self._enter("IN_MISSION")
+        elif said == "stuck":
+            self._menu_tries += 1
+            log.save_frame(frame, "fail_MENU")
+            if self._menu_tries >= 3:
+                self.safety.request_stop("could not get from the menu into the mission - stopped for a human to look")
+                self.safety.check()
+            self.log.warning("the menu does not go on -> from the top (try %d of 3)", self._menu_tries + 1)
+            self.menu.begin(out=self.menu.in_menu and self.menu.seen != "end")
+        elif said:
+            log.save_frame(frame, "fail_MENU")
+            self.safety.request_stop(said)
+            self.safety.check()
+
+    def _likely_next(self):
+        return {"MISSION_END": ("MISSION_END", "LOADING"), "LOADING": ("LOADING",),
+                "UNKNOWN": ("MISSION_END", "LOADING")}.get(self.state, ())
+
+    def _identify_background(self, frame):
+        """Start a screen check on this frame if none is running; return the last finished result."""
+        if vision.hud_visible(frame):
+            return None     # still fighting, nothing to read
+        result, self._id_result = self._id_result, None
+        if result is not None:
+            result = result[1] if result[0] == self.state_since else None  # not from the mission before
+        if self._id_thread is None or not self._id_thread.is_alive():
+            def job(f=frame.copy(), since=self.state_since):
+                try:
+                    self._id_result = since, vision.identify(f, self.reader, prefer=("MISSION_END", "LOADING"))
+                except Exception as exc:
+                    self.log.warning("screen check failed: %s", exc)
+            self._id_thread = threading.Thread(target=job, daemon=True)
+            self._id_thread.start()
+        return result
+
+    def _enter(self, state):
+        self.log.info("screen: %s -> %s", self.state, state)
+        self.state, self.state_since = state, time.monotonic()
+        self.safety.progress()
+
+    def _fail(self, frame, why):
+        self.failures += 1
+        self.log.warning("failure %d/%d: %s", self.failures, self.cfg["safety"]["max_consecutive_failures"], why)
+        if frame is not None:
+            log.save_frame(frame, f"fail_{self.state}")
+        if self.failures >= self.cfg["safety"]["max_consecutive_failures"]:
+            self.safety.request_stop(f"{self.failures} failures in a row - stopped for a human to look")
+            self.safety.check()
+
+    def _ok(self):
+        self.failures = 0
+
+    def _recover(self):
+        """Back to a known screen without guessing: press a visible BACK button if there is one.
+        (No blind Esc: on the title screen Esc opens Roblox's own menu.)"""
+        self.inp.release_all()
+        frame = self.cap.grab()
+        if frame is not None:
+            for txt, cx, cy in self.reader.buttons(frame):
+                if "BACK" in txt:
+                    self.inp.click_at(cx, cy)
+                    break
+        self.safety.sleep(1.0)
+
+    def _click_word(self, frame, region, word):
+        pos = self.reader.find(frame, self.cfg["regions"][region], word)
+        if pos is None:
+            return False
+        self.inp.click_at(*pos)
+        self.safety.sleep(1.0)
+        return True
+
+    def on_loading(self, frame):
+        self.combat.reset()
+        self._calibrate_next = self.cfg["combat"].get("auto_calibrate", True)
+        self._new_mission, self._loaded_since = True, None
+        if self._reloading is None and not self.cfg["mission"].get("auto_menus", False):
+            self._reloading = time.monotonic()
+        self.safety.sleep(.3)
+
+    # --- mission -------------------------------------------------------------------
+    def on_in_mission(self, frame):
+        self._ok()
+        if self._new_mission and not self._loaded(frame):
+            return "loading"
+        if self._calibrate_next and vision.player_form(frame, self.cfg) == "gear":
+            self._calibrate_next = False
+            self.start.prepare(self._fresh)
+            return "calibrate"
+        result = self.combat.tick(frame)
+        self._mission_report(frame, result)
+        self.safety.sleep(self.cfg["combat"]["tick_seconds"])
+        return result
+
+    def _loaded(self, frame):
+        """After RETRY the bars fade in while the game still loads. Start when bars, gear and OBJECTIVES have all been
+        there for loaded_seconds (at START in a running mission: half a second)."""
+        now = time.monotonic()
+        if vision.player_form(frame, self.cfg) == "titan" and self._reloading is None:
+            self._new_mission = False  # you pressed START as a titan
+            return True
+        there = vision.mission_loaded(frame, self.cfg)
+        self._loaded_since = (self._loaded_since or now) if there else None
+        need = self.cfg["mission"].get("loaded_seconds", 2.0) if self._reloading is not None else .5
+        if there and now - self._loaded_since >= need or now - self.state_since > 20:
+            if self._reloading is not None:
+                self.log.info("the new mission is loaded -> starting run %d", self.runs + 1)
+            self._fresh = self._reloading is not None
+            self._new_mission, self._reloading, self._loaded_since = False, None, None
+            return True
+        self.safety.progress()
+        self.safety.sleep(0.1)
+        return False
+
+    def _mission_report(self, frame, action):
+        """Every few seconds: one log line of what the fight looks like, and now and then a picture,
+        so the combat can be tuned from the log afterwards."""
+        st = self._mission_stats
+        st[action] = st.get(action, 0) + 1
+        st["_titans"] = st.get("_titans", 0) + self.combat.last_titans
+        st["_ticks"] = st.get("_ticks", 0) + 1
+        now = time.monotonic()
+        sc = self.cfg["safety"]
+        if now - self._last_report >= sc.get("mission_report_seconds", 10):
+            hud = self.combat.last_hud
+            bars = " ".join(f"{k} {'-' if v is None else f'{v:.0%}'}" for k, v in hud.items())
+            acts = ", ".join(f"{k} {v}" for k, v in st.items() if not k.startswith("_"))
+            presses = self.inp.presses - getattr(self, "_presses_at_report", 0)
+            self._presses_at_report = self.inp.presses
+            self.log.info("fight (%s): %s | titans/tick %.1f | %s | %d key presses | so far: %d spears, %d skills, %d backflips, %d walls | distance %s | killed %s",
+                          self.combat.phase.lower(), bars, st["_titans"] / st["_ticks"], acts, presses,
+                          self.combat._shots["spears"], self.combat._shots["skills"],
+                          self.combat._shots["backflips"], self.combat._shots["walls"], self.combat._dist,
+                          "?" if self.combat.kills.left is None else "%d of %d" % (self.combat.kills.done, self.combat.kills.all))
+            self._mission_stats, self._last_report = {}, now
+        every = sc.get("mission_snapshot_seconds", 60)
+        if every and sc.get("save_debug_frames") and now - self._last_snapshot >= every:
+            log.save_frame(frame, "mission", ext="jpg", keep=sc.get("mission_snapshots_kept", 40))
+            self._last_snapshot = now
+
+    def _enough(self):
+        """All the runs you asked for are done. max_runs 0 = never."""
+        most = self.cfg["mission"]["max_runs"]
+        return most > 0 and self.runs >= most
+
+    def _report_rewards(self, frame=None, wait=False):
+        """Send what this run gave (rewards.py). wait = the panel only just appeared: let it finish first."""
+        if not rewards.link():
+            return
+        if wait:
+            self.safety.sleep(1.5)
+            frame = self.cap.grab()
+        if frame is not None:
+            self.rewards.report(frame, self.runs)
+
+    def on_mission_end(self, frame):
+        """Press RETRY until the button says STARTING, then wait for the next mission."""
+        now, r = time.monotonic(), self._retry
+        if self._counted_end is not None and self._new_mission:
+            pass  # the same end again: the bars flickered while RETRY counted down (02:12: one run counted twice)
+        elif self._counted_end != self.state_since:  # once per mission
+            self._counted_end = self.state_since
+            self.inp.release_all()
+            self.combat.reset()
+            self._calibrate_next = self.cfg["combat"].get("auto_calibrate", True)
+            self._new_mission, self._loaded_since = True, None
+            self.runs += 1
+            r = self._retry = {"clicks": 0, "at": -99.0, "starting": False}
+            self.log.info("mission over: run %d", self.runs)
+            if self._enough():
+                self._report_rewards(wait=True)
+                return  # that was the last one you asked for: no RETRY
+            every = self.cfg["mission"].get("menu_after_retries", 0)
+            if every and self.retries >= every:
+                self._report_rewards(wait=True)
+                self.log.info("run %d finished: %s", self.runs, self.reader.text(frame, self.cfg["regions"]["end_panel"]))
+                self.log.info("%d RETRYs done -> back to the menu and into the same mission again", self.retries)
+                self._menu_tries = 0
+                self.menu.begin()
+                self._enter("MENU")
+                return
+        button = vision.end_screen(frame)
+        if button == "starting":
+            self._reloading = now
+            if not r["starting"]:
+                r["starting"] = True
+                self.retries += 1
+                self._ok()
+                every = self.cfg["mission"].get("menu_after_retries", 0)
+                self.log.info("RETRY pressed%s, the next mission starts in a few seconds",
+                              " (%d of %d until the menu)" % (self.retries, every) if every else "")
+                log.save_frame(frame, "retry", ext="jpg", keep=10)
+                self._report_rewards(frame)
+                self.log.info("run %d finished: %s", self.runs, self.reader.text(frame, self.cfg["regions"]["end_panel"]))
+            self.safety.progress()
+            self.safety.sleep(.2)
+        elif button == "ready":
+            if now - r["at"] > 3:  # it needs a moment to answer, and a second click would take it back
+                self._press_retry(frame, r)
+            self.safety.sleep(.2)
+        elif r["starting"] or r["clicks"] and now - r["at"] > 1:  # the panel is gone: on to the next mission
+            self._reloading = now
+            self._enter("LOADING")
+        elif now - self.state_since > 5 and now - r["at"] > 3:  # another panel than we know: read the text
+            r["at"] = now
+            if self._click_word(frame, "end_panel", "RETRY"):
+                r["clicks"] += 1
+        else:
+            self.safety.sleep(.1)
+
+    def _press_retry(self, frame, r):
+        r["at"], r["clicks"] = time.monotonic(), r["clicks"] + 1
+        if r["clicks"] in (1, 4):
+            log.save_frame(frame, "end", ext="jpg", keep=10)
+        if self.inp.click_at(*vision.RETRY_POINT, sure=True) is False:
+            self.log.info("shift lock holds the cursor in the middle -> switching it off for the click")
+            self.inp.tap(self.cfg["keys"]["lock"])
+            self.safety.sleep(.3)
+            self.inp.click_at(*vision.RETRY_POINT)
+        self.log.info("clicked RETRY%s", "" if r["clicks"] == 1 else " again (%d)" % r["clicks"])
+

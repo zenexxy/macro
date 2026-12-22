@@ -1,0 +1,576 @@
+{
+  "_comment": "All screen positions are FRACTIONS of the Roblox window [x, y, w, h] (0..1), measured on a 2560x1440 recording. Values marked UNVERIFIED are starting guesses: check them with  python main.py debug-frame",
+  "macro": "Outskirts Skirmish",
+  "macros": {
+    "_comment": "The macros in the dropdown of the window. Choosing one copies its settings into mission and combat below; what you change in the window is remembered per macro.",
+    "Outskirts Skirmish": {
+      "about": "4 boosts straight ahead, 2 double backflips, then: spear or skill, hold the grapple until the spear number is under 30 or gone, backflip, repeat. Camera always straight down.",
+      "mission": {
+        "map": "OUTSKIRTS",
+        "mode": "SKIRMISH"
+      },
+      "combat": {
+        "shift_at_fraction": 0.9,
+        "shift_when": "asap",
+        "map_has_walls": false,
+        "gather": true,
+        "hover": true,
+        "launch_degrees": 35,
+        "shift_wait_seconds": 2,
+        "hooks": false,
+        "compass": "compass_outskirts.png"
+      }
+    },
+    "Shiganshina Breach": {
+      "about": "Climbs over the wall, clears the titans, transforms after the cutscene (HQ part).",
+      "mission": {
+        "map": "SHIGANSHINA",
+        "mode": "BREACH"
+      },
+      "combat": {
+        "shift_at_fraction": 0.6,
+        "shift_when": "after_cutscene",
+        "map_has_walls": true,
+        "gather": false,
+        "hover": false,
+        "launch_degrees": 80,
+        "shift_wait_seconds": 6,
+        "hooks": true,
+        "compass": ""
+      }
+    }
+  },
+  "mission": {
+    "auto_menus": false,
+    "auto_menus_comment": "false = you set up the first mission and press Start. true = it also starts from the lobby (map, mode, difficulty below).",
+    "map": "OUTSKIRTS",
+    "mode": "SKIRMISH",
+    "difficulty": "FREEDOM",
+    "max_runs": 0,
+    "menu_after_retries": 10,
+    "menu_after_comment": "After this many RETRYs it presses LEAVE and starts the same mission again through the menu: PLAY, MISSIONS, map, mode (OBJECTIVES), difficulty, REWARDS switch on (menu_rewards), CREATE, START. 0 = never. Modifiers are left as they are.",
+    "menu_rewards": true,
+    "fit_window": true,
+    "fit_window_comment": "On a screen that is not 16:9 (many laptops, very wide screens) the game puts its bars elsewhere. Then the macro leaves full screen and makes the Roblox window 16:9 when you press START.",
+    "rejoin": true,
+    "rejoin_minutes": 30,
+    "rejoin_comment": "When Roblox says Disconnected: press Reconnect (again and again for rejoin_minutes), then PLAY, NO to the tutorial, LOBBY and through the menu into the same mission. It stops instead when you were kicked or logged in on another device.",
+    "loaded_seconds": 2.0,
+    "loaded_comment": "After RETRY: the bars, the gear and the objectives must have been on screen this long before it starts.",
+    "reload_seconds": 90
+  },
+  "keys": {
+    "left_hook": "q",
+    "right_hook": "e",
+    "hook_break": "b",
+    "boost": "space",
+    "slash": "mouse_left",
+    "reload": "r",
+    "lock": "lctrl",
+    "forward": "w",
+    "back_swerve": "s",
+    "shift_skill": "1",
+    "combat_skills": [
+      "2",
+      "5",
+      "3"
+    ],
+    "titan_skills": [
+      "2",
+      "1",
+      "4",
+      "3"
+    ],
+    "close_skills": [
+      "2"
+    ],
+    "close_skills_comment": "Slots that only work close to the titans: when one of these is next, it first drops to close_skill_distance above them. Skill 2 kills 9 titans nearby; 4 is only for healing.",
+    "near_skills": [
+      "2",
+      "5"
+    ],
+    "near_skills_comment": "Outskirts: before these slots it grapples down to close_skill_height above the titans, then uses them, then backflips (the player: 2 and 5).",
+    "titan_skills_comment": "Colossal combo, works the same way. Set it in the window.",
+    "combat_skills_comment": "Thunder spear combo: these slots one after the other, over and over. One on cooldown is skipped, and it shoots spears in between. Set it in the window.",
+    "float_seconds": {
+      "5": 3.8
+    },
+    "float_seconds_comment": "Gear slots that hold us up in the air for a while (5 = Meteoric Rain, about 4 s, measured in five missions): backflips do nothing meanwhile.",
+    "ahead_skills": [
+      "3",
+      "4"
+    ],
+    "ahead_skills_comment": "Colossal moves that only hit in front (3 = hand sweep, 4 = kick): turn to the titans first. 2 (stomp) and 1 (steam) hit all around.",
+    "escape_keys": [
+      "w",
+      "a",
+      "s",
+      "d"
+    ],
+    "escape_keys_comment": "Held by a titan: these keys in turn until we are free (game setting Escape Keys OFF = W A S D)."
+  },
+  "safety": {
+    "stop_key": "f12",
+    "pause_when_roblox_not_in_front": true,
+    "max_consecutive_failures": 3,
+    "stall_seconds": 60,
+    "log_dir": "logs",
+    "save_debug_frames": false,
+    "mission_report_seconds": 10,
+    "mission_snapshot_seconds": 5,
+    "mission_snapshots_kept": 150
+  },
+  "timeouts_seconds": {
+    "LOBBY": 15,
+    "SELECT_MAP": 10,
+    "SELECT_MODE": 10,
+    "SELECT_DIFFICULTY": 15,
+    "START": 10,
+    "LOADING": 120,
+    "IN_MISSION": 900,
+    "MISSION_END": 60,
+    "CATEGORY": 10,
+    "TITLE": 15,
+    "ROBLOX_MENU": 15,
+    "LOBBY_TAB": 15,
+    "SERVER_PICK": 20,
+    "UNKNOWN": 45
+  },
+  "regions": {
+    "full": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+    ],
+    "menu_center": [
+      0.03,
+      0.1,
+      0.65,
+      0.8
+    ],
+    "play_button": [
+      0.74,
+      0.7,
+      0.25,
+      0.2
+    ],
+    "objectives": [
+      0.65,
+      0.12,
+      0.35,
+      0.16
+    ],
+    "hq_title": [
+      0.35,
+      0.0,
+      0.3,
+      0.06
+    ],
+    "end_panel": [
+      0.28,
+      0.17,
+      0.44,
+      0.66
+    ],
+    "health_bar": [
+      0.344,
+      0.786,
+      0.314,
+      0.014
+    ],
+    "middle_bar": [
+      0.35,
+      0.82,
+      0.302,
+      0.012
+    ],
+    "shift_bar": [
+      0.332,
+      0.851,
+      0.338,
+      0.012
+    ],
+    "gas_bar": [
+      0.27,
+      0.884,
+      0.11,
+      0.03
+    ],
+    "ammo_text": [
+      0.62,
+      0.91,
+      0.05,
+      0.04
+    ],
+    "skill_first": [
+      0.386,
+      0.878,
+      0.042,
+      0.08
+    ],
+    "skill_step_x": 0.0469,
+    "titan_search": [
+      0.0,
+      0.06,
+      1.0,
+      0.71
+    ],
+    "difficulty_left_arrow": [
+      0.258,
+      0.444
+    ],
+    "difficulty_right_arrow": [
+      0.5625,
+      0.444
+    ],
+    "_arrows_comment": "Click points (x, y) of the < > arrows next to the difficulty name. Measured from the recording; checked by reading the name again after each click.",
+    "loading_text": [
+      0.4,
+      0.88,
+      0.2,
+      0.07
+    ],
+    "maps_list": [
+      0.5,
+      0.2,
+      0.45,
+      0.75
+    ],
+    "player_area": [
+      0.42,
+      0.38,
+      0.16,
+      0.4
+    ],
+    "play_point": [
+      0.87,
+      0.85
+    ],
+    "missions_card": [
+      0.22,
+      0.58
+    ],
+    "breach_card": [
+      0.417,
+      0.5
+    ],
+    "skirmish_card": [
+      0.29,
+      0.5
+    ],
+    "random_card": [
+      0.54,
+      0.5
+    ],
+    "title_menu": [
+      0.35,
+      0.52,
+      0.3,
+      0.45
+    ],
+    "title_play": [
+      0.5,
+      0.565
+    ],
+    "top_tabs": [
+      0.0,
+      0.05,
+      0.72,
+      0.08
+    ],
+    "gear_up_tab": [
+      0.045,
+      0.077
+    ],
+    "lobby_card": [
+      0.408,
+      0.5
+    ],
+    "server_cards": [
+      0.3,
+      0.33,
+      0.4,
+      0.1
+    ],
+    "hq_bar": [
+      0.33,
+      0.078,
+      0.34,
+      0.024
+    ],
+    "ammo_icons": [
+      0.635,
+      0.88,
+      0.095,
+      0.035
+    ],
+    "gas_frame": [
+      0.285,
+      0.905,
+      0.085,
+      0.02
+    ],
+    "spear_frame": [
+      0.64,
+      0.9,
+      0.08,
+      0.025
+    ]
+  },
+  "bars": {
+    "_comment": "A column of a bar counts as FILLED when its centre pixel is inside the HSV range (OpenCV: H 0-179). Measured on your recording: shift_bar filled = purple H 129-137 S>180; gas_bar full = H 120-123 S 117-129 V 190-200 (it disappears while shifted); health = dark red H 0-10/170-179 S>140 V 38-90; middle = dark purple H 120-127. The EMPTY colour of health/middle is not measured yet (no frame with damage taken) - check with debug-frame after getting hit.",
+    "health_bar": {
+      "hue": [
+        [
+          0,
+          12
+        ],
+        [
+          170,
+          179
+        ]
+      ],
+      "min_s": 140,
+      "min_v": 35
+    },
+    "middle_bar": {
+      "hue": [
+        [
+          115,
+          135
+        ]
+      ],
+      "min_s": 140,
+      "min_v": 35
+    },
+    "shift_bar": {
+      "hue": [
+        [
+          125,
+          140
+        ]
+      ],
+      "min_s": 150,
+      "min_v": 80
+    },
+    "gas_bar": {
+      "hue": [
+        [
+          115,
+          130
+        ]
+      ],
+      "min_s": 90,
+      "min_v": 160
+    },
+    "hq_bar": {
+      "hue": [
+        [
+          35,
+          75
+        ]
+      ],
+      "min_s": 100,
+      "min_v": 25,
+      "min_share": 0.3
+    }
+  },
+  "combat": {
+    "shift_at_fraction": 0.9,
+    "shift_at_comment": "1.0 = transform when the bar is completely full. Works once per mission.",
+    "low_health_fraction": 0.3,
+    "titan_min_area_fraction": 0.0012,
+    "titan_max_area_fraction": 0.25,
+    "washout_max_fraction": 0.55,
+    "aim_gain": 0.8,
+    "mouse_units_per_pixel": 0.8789,
+    "mouse_units_comment": "Measured by itself at the start of every mission (auto_calibrate), or with the Calibrate camera button.",
+    "attack_interval": 0.1,
+    "search_turns_before_moving": 6,
+    "tick_seconds": 0.01,
+    "titan_sat_drop": 30,
+    "titan_min_value": 120,
+    "titan_min_solidity": 0.3,
+    "titan_max_aspect": 4.0,
+    "washout_min_value": 215,
+    "washout_max_saturation": 40,
+    "shift_when": "asap",
+    "shift_when_comment": "after_cutscene = clear the titans first, shift once the HEADQUARTERS bar shows up after the cutscene. asap = shift as soon as the meter allows.",
+    "skill_gap_seconds": 0.06,
+    "search_pause_seconds": 0.12,
+    "titan_detector": "highlight",
+    "outline_min_value": 225,
+    "outline_max_saturation": 35,
+    "outline_min_area_px": 40,
+    "outline_max_inner_white": 0.15,
+    "outline_min_lift": 8,
+    "ammo_full_share": 0.145,
+    "titan_detector_comment": "highlight = the thin white line the game draws around titans (measured on the recorded mission, best). outline / fog = the older finders.",
+    "highlight_levels": [
+      0.13,
+      0.24
+    ],
+    "highlight_min_px": 90,
+    "own_body_box": [
+      0.4,
+      0.42,
+      0.2,
+      0.36
+    ],
+    "own_body_max_brightness": 70,
+    "close_size": 0.06,
+    "close_size_comment": "Titans at least this tall (share of the window height) are close enough for spears and skills; smaller ones are flown to first.",
+    "titan_clicks": 2,
+    "fly_high": 0.06,
+    "fly_leg_seconds": 0.9,
+    "fly_stuck_seconds": 5,
+    "refill_reach_size": 0.04,
+    "refill_give_up_seconds": 40,
+    "keep_hitting_seconds": 0.8,
+    "auto_calibrate": true,
+    "compass": "compass_outskirts.png",
+    "start_degrees": 0,
+    "zoom_out_notches": 25,
+    "start_comment": "Before every mission: shift lock on, mouse wheel back zoom_out_notches, then the camera turns to the saved mountains (compass), start_degrees to the right (+) or left (-) of the direction of the first full run.",
+    "mouse_units_per_pixel_y": 0.8372,
+    "aim_tolerance_degrees": 0.6,
+    "sure_pictures": 2,
+    "sure_outline": 0.9,
+    "double_tap_gap": 0.08,
+    "launch_seconds": 0.9,
+    "look_down_degrees": 15,
+    "search_turn_degrees": 60,
+    "titan_close_size": 0.03,
+    "min_outline": 0.85,
+    "sure_comment": "Fires only when the crosshair is on this one clearly outlined titan for this many pictures in a row, it is not behind a wall, and the distance number is in range.",
+    "spear_max_distance": 350,
+    "spear_max_comment": "Fire only when the number under the crosshair is at most this. Lower = closer.",
+    "flip_distance": 110,
+    "flip_comment": "While fighting: backflip (look down, S twice) when the number under the crosshair is at most this.",
+    "flip_pause_seconds": 1.5,
+    "flip_seconds": 0.3,
+    "lock_degrees": 7,
+    "lock_lost_seconds": 1.2,
+    "wall_factor": 8,
+    "wall_near": 80,
+    "number_certainty": 0.33,
+    "step_back_seconds": 0.25,
+    "min_height_above_titan": 40,
+    "min_height_comment": "Backflip when you come down to this far above the head of a titan nearby (same units as the number under the crosshair; a titan is about 40 tall). Higher = stays higher.",
+    "danger_distance": 250,
+    "titan_height": 40,
+    "flip_ahead_seconds": 0.3,
+    "flip_look_back_degrees": 35,
+    "flips_without_shot": 2,
+    "flip_rest_seconds": 8,
+    "high_enough": 180,
+    "flips_comment": "At most flips_without_shot backflips in a row without firing, and none at all when you are more than high_enough above what is under the crosshair.",
+    "wall_stuck_seconds": 1.5,
+    "climb_degrees": 60,
+    "climb_seconds": 8,
+    "switch_seconds": 4,
+    "shots_per_try": 4,
+    "damage_wait_seconds": 2.8,
+    "damage_min_share": 0.0004,
+    "spear_min_distance": 130,
+    "damage_comment": "After shots_per_try shots it waits for the yellow damage numbers. None = wall or too far: it goes up and then fires only from closer (down to spear_min_distance).",
+    "titan_look_min": 45,
+    "titan_look_max": 60,
+    "titan_move_gap": 3.5,
+    "shift_wait_seconds": 2,
+    "shift_near_size": 0.06,
+    "transform_seconds": 40,
+    "shift_every_seconds": 0.3,
+    "shift_flip_height": 170,
+    "shift_comment": "Outskirts: from shift_at_fraction on it presses 1 every shift_every_seconds until slot 1 is on cooldown. Meanwhile it uses nothing else and only backflips below shift_flip_height, because 1 does nothing from high up. After two backflips without success it goes on with the combo for 7 s, still pressing 1.",
+    "map_has_walls": false,
+    "map_has_walls_comment": "Outskirts: false (something in the way = launch over it). true = climb walls, for Shiganshina.",
+    "gather": true,
+    "gather_comment": "true = first fly across the map without shooting (gather_route) so that the titans follow, wait high above the middle until they stand together, then fight.",
+    "skill_ready_min_background": 11,
+    "hook_distance": 280,
+    "hook_comment": "In the open the hooks need something to hold on to: while flying to a titan far away it looks at the ground about this far ahead.",
+    "gather_route": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "gather_route_comment": "One number per boost (double Space): its direction in degrees from the way you look when the mission starts, + = right, 0 = straight ahead.",
+    "titan_near_degrees": 38,
+    "titan_walk_degrees": 55,
+    "titan_first_seconds": 10,
+    "titan_reach_degrees": 28,
+    "titan_first_comment": "Colossal: the first move comes titan_first_seconds after the transformation, so that the titans have time to come together. Then one move after the other. With hunt_left or fewer left and none of them within reach (titan_reach_degrees below the horizon) it walks to them first.",
+    "hunt": true,
+    "hunt_left": 8,
+    "hunt_empty_seconds": 3,
+    "hunt_wait_seconds": 10,
+    "hunt_boosts": 3,
+    "hunt_degrees": 12,
+    "hunt_boost_degrees": 25,
+    "hunt_near_boost_degrees": 5,
+    "hunt_close_degrees": 20,
+    "hunt_close_size": 0.035,
+    "hunt_gas": 0.12,
+    "hunt_comment": "Outskirts, the last titans: with hunt_left or fewer left and none in sight the Colossal looks around for them (also for the small white diamond over far ones) and walks there. Back on the gear, with nobody below for hunt_empty_seconds: right after a backflip it looks around. One is near (hunt_close_degrees down or hunt_close_size high on the screen): stay in the air and wait hunt_wait_seconds for it. All far: up to hunt_boosts boosts towards one, then down again to watch the height. No boosts with less than hunt_gas gas.",
+    "close_skill_distance": 85,
+    "close_skill_height": 125,
+    "skill_busy_seconds": 1.2,
+    "boost_every_seconds": 2.5,
+    "boost_degrees": 20,
+    "boost_comment": "boost_degrees = how far the camera looks up during the boosts. gather_flips = double backflips after the last boost.",
+    "hover": true,
+    "hover_comment": "true = open map: stay above the titans and flip up when low. false = fly from titan to titan (Breach).",
+    "refill_after_seconds": 10,
+    "launch_degrees": 35,
+    "gather_flips": 2,
+    "close_skill_seconds": 1.0,
+    "hooks": false,
+    "reach": {
+      "m1": 1200,
+      "3": 350,
+      "5": 350
+    },
+    "reach_comment": "Outskirts: higher up than this it first grapples in before it uses the spear / this skill.",
+    "spear_near": 30,
+    "spear_near_comment": "Outskirts: after a spear or skill it holds the grapple until the left number at the crosshair is under this or gone, then it backflips at once.",
+    "skill_flip_height": 165,
+    "skill_flip_height_comment": "Outskirts: a spear that lands while we are this close pops at once, without any left number. The same for the spears of a skill.",
+    "use_after_flip": 0.3,
+    "near_seconds": 0.35,
+    "after_pop_seconds": 1.35,
+    "after_pop_comment": "Outskirts: a spear explodes about 1.4 s after its number is gone, and until then neither M1 nor a skill goes off. near_seconds = under spear_near it waits this long at most for the number to be gone before the backflip.",
+    "max_idle_flips": 2,
+    "max_empty_uses": 6,
+    "max_empty_comment": "Outskirts: after this many spears and skills in a row with no titan below and no damage it makes one boost ahead and looks down again.",
+    "max_idle_flips_comment": "Outskirts: after this many backflips in a row without a spear or a skill it stops flipping and throws a spear, or boosts ahead when there are none.",
+    "skill_flight": {
+      "3": 1.4
+    },
+    "pull_after": {
+      "3": 0.3,
+      "5": 2.0
+    },
+    "pull_after_comment": "Outskirts: seconds after pressing a skill until it grapples in.",
+    "flip_after": {
+      "3": 0.5,
+      "2": 1.2,
+      "5": 3.6
+    },
+    "flip_after_comment": "Outskirts: no backflip earlier than this many seconds after pressing the skill.",
+    "beat_seconds": 4.0,
+    "beat_comment": "Outskirts: seconds after a spear should have landed until it gives up on it (no backflip then).",
+    "hook_retry_seconds": 2.0,
+    "lowest": 35,
+    "blind_seconds": 1.0,
+    "lowest_comment": "Outskirts: about to fall lower than this between the titans = backflip, but only when a number we are certain of says so (at most blind_seconds ago)."
+  },
+  "ocr": {
+    "tesseract_cmd": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
+    "tesseract_comment": "Empty = use tesseract on PATH. Windows default: C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
+    "upscale": 2.0,
+    "max_ocr_width": 1400
+  }
+}

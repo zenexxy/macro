@@ -1,0 +1,4 @@
+mss>=9.0
+numpy>=1.26
+opencv-python>=4.9
+pytesseract>=0.3.10

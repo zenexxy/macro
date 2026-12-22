@@ -1,0 +1,6 @@
+config.json
+webhook.txt
+logs/
+backup/
+__pycache__/
+NOTES.md

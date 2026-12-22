@@ -1,0 +1,37 @@
+# AOTR Macro
+
+A macro for **Attack on Titan Revolution** on Roblox (Windows). It fights with thunder spears, transforms into the Colossal titan when the bar is full, presses RETRY and starts over. Two macros to choose from: **Outskirts Skirmish** and **Shiganshina Breach**.
+
+It only looks at the screen and presses keys and moves the mouse, the way you would. It does not read or change Roblox's memory. Macros can still be against the rules of Roblox or of the game, so you use it at your own risk.
+
+## Install (once)
+
+1. Install **Python 3.11 or newer** from [python.org](https://www.python.org/downloads/) and tick **Add to PATH**.
+2. Install **Tesseract**, which reads the text on the screen. Open cmd and run `winget install UB-Mannheim.TesseractOCR`.
+3. On this page press **Code**, then **Download ZIP**, and unpack it into a folder of its own.
+4. Open cmd in that folder and run `py -m pip install -r requirements.txt`.
+5. Double-click **AOTR Macro.bat**.
+
+## Before you start
+
+- In the game: **Hook Assist, Lock On and Nape Assist on**, transformation on slot 1, thunder spears.
+- Leave Roblox full screen or maximised, and don't cover it. Any screen size and Windows display scaling is fine. On a screen that is not 16:9 the macro makes the Roblox window 16:9 when it starts.
+- Set up the first mission yourself (map, mode, difficulty). The macro takes over once you are in the mission.
+
+## The window
+
+- **START** (or **F6** in the game) starts. **STOP** or **F12** stops at once and lets go of every key. It pauses by itself when Roblox is not in front.
+- **Home**: status, runs, time and a short list of what happened.
+- **Macro**: which macro, which skills in which order, and at how much percent it transforms.
+- **Webhook**: paste the link of a Discord webhook, and after every run it sends what you got. Keep that link to yourself: whoever has it can post in your channel.
+- **Settings**: difficulty, after how many runs it stops (0 = never), after how many retries it goes back through the menu, and **updates**.
+
+When Roblox loses the connection it presses Reconnect and goes back into the same mission.
+
+## Updates
+
+**Settings > Check for updates.** When there is a new version, the button changes to **Update to ...**. Press it again: the macro gets the new version, keeps your settings and opens again. The version before is kept in the folder `backup`.
+
+## When something goes wrong
+
+Press **Open logs** in the settings. Every run has its own log there, with pictures of the moments when it got stuck. Tick **Save debug pictures** for more of them; leave it off on a slow PC. The settings of the macro itself are in `config.json`, with a comment for each. To start again with the original ones, delete `config.json`.
