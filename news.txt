@@ -1,1 +1,1 @@
-The Colossal now repeats its moves until every titan is dead.
+Picks slot A when it joins again, and always starts in the same straight line.

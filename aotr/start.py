@@ -19,11 +19,10 @@ class Start:
         self.c = cfg["combat"]
         self.log = log.get()
         self._turned = None         # degrees that LOCK_UNITS turned us
-        self._maps = {}
 
     def prepare(self, fresh):
         """fresh = a new mission has just been loaded, so we stand on the start platform."""
-        self._shift_lock()
+        self._shift_lock(fresh)
         self._zoom_out()
         self._measure()
         self._face_the_map(fresh)
@@ -52,7 +51,7 @@ class Start:
         diff = cv2.absdiff(a[H // 12:H // 2, ::4], b[H // 12:H // 2, ::4]).max(axis=2)
         return float((diff > 12).mean()) > .3
 
-    def _shift_lock(self):
+    def _shift_lock(self, fresh=False):
         """Checked before and after every press of the key, so it never gets switched off by mistake."""
         self._turned = None
         for presses in range(5):
@@ -64,6 +63,9 @@ class Start:
                 self.inp.tap(self.cfg["keys"]["lock"])
                 self.safety.sleep(.3)
         self.log.warning("the camera does not follow the mouse, even after pressing the shift lock key")
+        if fresh:   # too little to see to tell. A mission begins with it off, so one press more and it is on
+            self.inp.tap(self.cfg["keys"]["lock"])
+            self.safety.sleep(.3)
         return False
 
     # -- 2. zoom ---------------------------------------------------------------
@@ -76,8 +78,9 @@ class Start:
 
     # -- 3. mouse units per pixel ----------------------------------------------
     def _known(self):
-        x = self.c["mouse_units_per_pixel"]
-        return x, self.c.get("mouse_units_per_pixel_y") or x / .77
+        x, y = self.c["mouse_units_per_pixel"], self.c.get("mouse_units_per_pixel_y")
+        # until 2026-12-22 a failed measurement could save a third too much here: every boost went too steeply up
+        return x, y if y and .85 < y / x < 1.15 else x * calibrate.UP_DOWN
 
     def _measure(self):
         """Every aim depends on it. The turn of the shift lock test is enough as long as it says about the same as last
@@ -91,10 +94,10 @@ class Start:
                 self.log.info("  %.2f / %.2f is far from the last time (%.2f / %.2f): measuring again", *r, *known)
                 again = self._careful()
                 r = again if again is not None and apart(again, r) < 1.15 else None
+        self.c["mouse_units_per_pixel"], self.c["mouse_units_per_pixel_y"] = r or known
         if r is None:
             self.log.warning("could not measure the camera (is shift lock on?) - using %.3f / %.3f", *known)
         else:
-            self.c["mouse_units_per_pixel"], self.c["mouse_units_per_pixel_y"] = r
             self.log.info("camera measured: %.3f mouse units per pixel left/right, %.3f up/down", *r)
 
     def _quick(self):
@@ -119,27 +122,59 @@ class Start:
         self.safety.sleep(.15)
 
     def _face_the_map(self, fresh):
+        """Turn until the mountains are where they should be. When they can't be recognized, look a little to both sides:
+        gas tanks or a wall can stand in front of them."""
         name = self.c.get("compass")
         if not name:
             return
-        if name not in self._maps:
-            self._maps[name] = compass.Compass(name)
-        want = self.c.get("start_degrees", 0)
-        circle = 0          # 60 degrees each, when we look at nothing we know
-        for _ in range(12):
+        want, here = self.c.get("start_degrees", 0), 0.0    # here = how far we have turned since the first picture
+        there, sure = None, False                           # the right direction, measured like here
+        sides = [-25, 25, -50, 50] if fresh else []
+        leveled = False
+        for _ in range(16):
             frame = self.cap.grab()
-            seen = self._maps[name].look(frame) if frame is not None else None
-            if seen is None:
-                if not fresh or circle == 6:
-                    break
-                circle += 1
-                self._turn(60, 0)
-                continue
-            right, down, score = seen
-            if abs(right - want) < 1 and abs(down) < 1:
-                self.log.info("looking the right way (%.1f degrees off, %.0f %% sure)", right - want, 100 * score)
+            # a new mission starts 4 degrees up and never turned far away: everything else is a mistake
+            seen = compass.get(name).look(frame, 8 if fresh else 16) if frame is not None else None
+            if seen and (not fresh or compass.SPAWN[0] < seen[0] - here < compass.SPAWN[1]):
+                right, down, score, certain = seen
+                target = here + want - right
+                if certain or there is not None and abs(target - there) < 2.5:  # not so clear, but twice the same
+                    there, sure = target, True
+                    if abs(right - want) < 1 and abs(down) < 1:
+                        self.log.info("looking the right way (%.1f degrees off, %.0f %% sure)", right - want, 100 * score)
+                        return
+                    self.log.info("we look %.0f degrees too far to the %s and %.0f too far %s -> turning back",
+                                  abs(right - want), "right" if right > want else "left", abs(down), "down" if down > 0 else "up")
+                    self._turn(want - right, -down)
+                    here = target
+                    continue
+                if not sure and there is None:
+                    self.log.info("these could be the mountains (%.0f %% sure): looking there", 100 * score)
+                    there = target
+                    self._turn(want - right, -down)
+                    here = target
+                    continue
+            if sure:    # recognized before, only from here something is in the way
+                if abs(there - here) > .1:
+                    self._turn(there - here, 0)
+                self.log.info("looking the right way (as far as we turned)")
                 return
-            self.log.info("we look %.0f degrees too far to the %s and %.0f too far %s -> turning back",
-                          abs(right - want), "right" if right > want else "left", abs(down), "down" if down > 0 else "up")
-            self._turn(want - right, -down)
-        self.log.warning("the mountains don't tell which way we look -> starting straight ahead")
+            there = None
+            if not sides:
+                if leveled or not fresh:
+                    break
+                self.log.info("nothing we know -> levelling the camera")   # it may look far up or down
+                self._turn(-here, 100)
+                self._turn(0, 100)
+                self._turn(0, -80)
+                here, leveled, sides = 0.0, True, [-25, 25, -50, 50]
+                continue
+            side = sides.pop(0)
+            self._turn(side - here, 0)
+            here = side
+        if here:
+            self._turn(-here, 0)
+        frame = self.cap.grab()
+        if frame is not None:
+            log.save_frame(frame, "fail_direction", ext="jpg", keep=10)
+        self.log.warning("the mountains don't tell which way we look -> starting straight ahead, looking again in the air")

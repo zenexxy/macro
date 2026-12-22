@@ -13,8 +13,8 @@ import math
 import random
 import time
 
-from . import log, vision
-from .calibrate import focal
+from . import compass, log, vision
+from .calibrate import UP_DOWN, focal
 from .height import Height
 from .kills import Kills
 from .numbers import BEHIND
@@ -1138,6 +1138,8 @@ class Combat:
                 self._look_at_pitch(UP_LIMIT)
                 return "gather"
         elif (since > every and self._gas_ok) or since > every + 2.5:
+            if g["boosts"]:
+                self._check_direction(frame)
             self._turn_to(math.radians(route[g["boosts"]]))
             g["boosts"] += 1
             log.save_frame(frame, "boost%d" % g["boosts"], ext="jpg", keep=40)
@@ -1145,6 +1147,20 @@ class Combat:
         self._walk()
         self.safety.sleep(0.03)
         return "gather"
+
+    def _check_direction(self, frame):
+        """In the air nothing hides the clouds and mountains any more: where do we really look? What follows (_turn_to,
+        _boost) then turns the camera to the right line, should the start have been crooked."""
+        name = self.c.get("compass")
+        seen = compass.get(name).look_up(frame, -math.degrees(self._pitch)) if name else None
+        if seen is None:
+            return
+        off = seen[0] - self.c.get("start_degrees", 0) - math.degrees(self._yaw), seen[1] - math.degrees(self._pitch)
+        if max(abs(off[0]), abs(off[1])) > 1.5:
+            self.log.info("  in the air: we look %.0f degrees too far to the %s and %.0f too far %s (%.0f %% sure) -> turning back",
+                          abs(off[0]), "right" if off[0] > 0 else "left", abs(off[1]), "down" if off[1] > 0 else "up", 100 * seen[2])
+            self._yaw += math.radians(off[0])
+            self._pitch += math.radians(off[1])
 
     def _flips_up(self, g, now):
         """Looking straight down: a double backflip as soon as the gas bar is purple again, gather_flips times."""
@@ -1689,7 +1705,7 @@ class Combat:
         f = f or self._f
         self._f = f
         kx = self.c["mouse_units_per_pixel"]
-        ky = self.c.get("mouse_units_per_pixel_y") or kx / 0.77
+        ky = self.c.get("mouse_units_per_pixel_y") or kx * UP_DOWN
         self.inp.move_relative(yaw * f * kx, pitch * f * ky, max_units=3000, pause=0.002)
         self._yaw += yaw
         self._pitch = max(-UP_LIMIT, min(UP_LIMIT, self._pitch + pitch))

@@ -26,7 +26,8 @@ It only looks at the screen and presses keys and moves the mouse, the way you wo
 - **Webhook**: paste the link of a Discord webhook, and after every run it sends what you got. Keep that link to yourself: whoever has it can post in your channel.
 - **Settings**: difficulty, after how many runs it stops (0 = never), after how many retries it goes back through the menu, and **updates**.
 
-When Roblox loses the connection it presses Reconnect and goes back into the same mission.
+When Roblox loses the connection it presses Reconnect, selects slot A and goes back into the same mission
+(another slot: `rejoin_slot` in config.json).
 
 ## Updates
 

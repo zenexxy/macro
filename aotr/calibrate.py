@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 FOV = 70                             # Roblox: vertical field of view in degrees
+UP_DOWN = 0.953                      # mouse units for up/down compared to left/right, the same in every measurement so far
 BAND = (0.12, 0.42)                  # above our own character, below Roblox's top bar
 
 
@@ -57,8 +58,8 @@ def _one_axis(cap, inp, safety, say, vertical, settle):
             good.append((s1 + s2) / 2)
             if len(good) == 2:
                 break
-        if moved > 150:
-            break
+        if moved > 150 or vertical and units > 300:
+            break   # further up or down the camera hits its limit and would not come back to where it was
         units *= 3  # a bigger turn is measured more exactly
     if len(good) < 2 or max(good) > 1.25 * min(good):
         return None
@@ -71,6 +72,4 @@ def measure(cap, inp, safety, say=print, settle=0.25):
     if x is None:
         return None
     y = _one_axis(cap, inp, safety, say, True, settle)
-    if y is None or not 0.6 < y / x < 2.2:
-        y = x / 0.77  # Roblox's own camera turns 0.77 times as fast up and down
-    return x, y
+    return x, y if y is not None and 0.85 < y / x < 1.15 else x * UP_DOWN

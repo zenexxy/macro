@@ -54,7 +54,8 @@
     "fit_window_comment": "On a screen that is not 16:9 (many laptops, very wide screens) the game puts its bars elsewhere. Then the macro leaves full screen and makes the Roblox window 16:9 when you press START.",
     "rejoin": true,
     "rejoin_minutes": 30,
-    "rejoin_comment": "When Roblox says Disconnected: press Reconnect (again and again for rejoin_minutes), then PLAY, NO to the tutorial, LOBBY and through the menu into the same mission. It stops instead when you were kicked or logged in on another device.",
+    "rejoin_slot": "A",
+    "rejoin_comment": "When Roblox says Disconnected: press Reconnect (again and again for rejoin_minutes), then SELECT under the slot rejoin_slot, PLAY, NO to the tutorial, LOBBY and through the menu into the same mission. It stops instead when you were kicked or logged in on another device.",
     "loaded_seconds": 2.0,
     "loaded_comment": "After RETRY: the bars, the gear and the objectives must have been on screen this long before it starts.",
     "reload_seconds": 90

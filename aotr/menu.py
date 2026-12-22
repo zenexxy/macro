@@ -2,12 +2,13 @@
 LEAVE -> lobby -> PLAY -> MISSIONS -> map -> OBJECTIVES: game mode -> difficulty -> REWARDS on -> CREATE -> START.
 Nothing is clicked blindly: every step first looks which page is open (gold buttons by colour, their places never change;
 the rest by reading a few narrow spots) and after CREATE map and difficulty are read once more before START.
-The same way back when the connection was lost (offline.py): Reconnect -> PLAY -> NO to the tutorial -> LOBBY -> ..."""
+The same way back when the connection was lost (offline.py): Reconnect -> SELECT under SLOT A (slots.py) -> PLAY -> NO to
+the tutorial -> LOBBY -> ..."""
 import time
 
 import numpy as np
 
-from . import log, vision
+from . import log, slots, vision
 from .inputs import RobloxNotInFront
 
 ROW = .8056                    # the gold buttons at the bottom of every panel
@@ -84,6 +85,8 @@ class Menu:
         self.started = False       # START was pressed: only the loading of the mission is left
         self.in_menu = out         # LEAVE worked, we are out of the mission
         self.rejoins = 0           # how often Reconnect was pressed in a row
+        self.rejoining = False     # Reconnect was pressed and we are not in the lobby yet: it asks for the slot
+        self.slot = None           # where the SELECT button of our slot is
         self.mode_set = None       # the map for which the game mode is chosen
         self.seen, self.unread = None, 0
         self.clicks = {}           # what was clicked how often since the last new page
@@ -110,6 +113,8 @@ class Menu:
             return "end"
         if dialog(frame):
             return "dialog"
+        if self._slot(frame):
+            return "slots"
         name = page(frame)
         if name:
             return name
@@ -128,6 +133,8 @@ class Menu:
             return "lobby"
         if self._has(frame, [.33, .365, .34, .07], ["LOBBY", "TRADE"], 2):
             return "server"
+        if self.rejoining and self._slot(frame, read_all=True):
+            return "slots"
         if self._has(frame, [.4, .54, .2, .42], ["CUSTOMIZATION", "ZONE", "CODES", "FRIENDS", "SETTINGS"], 2):
             return "title"
         if self._has(frame, [.07, .055, .65, .045], ["QUESTS", "EQUIPMENT", "INVENTORY", "MARKET", "RANKINGS", "REGIMENT"], 2):
@@ -135,6 +142,10 @@ class Menu:
         if self._has(frame, [.2, .1, .6, .8], ["RESUME", "RESPAWN", "PEOPLE", "GALLERY"], 2):
             return "roblox"
         return None
+
+    def _slot(self, frame, read_all=False):
+        self.slot = slots.find(self.reader, frame, self.cfg["mission"].get("rejoin_slot", "A"), read_all)
+        return self.slot is not None
 
     def _title(self, frame, region, names):
         """Which of the names stands there, or None."""
@@ -214,6 +225,7 @@ class Menu:
         now, box = time.monotonic(), self.offline.last
         if self.lost is None:
             self.lost, self.at = now, -99.0
+        self.rejoining = True
         if box["button"]:
             self.last_new = now
         self.started, self.in_menu, self.mode_set, self.clicks = False, True, None, {}
@@ -247,6 +259,13 @@ class Menu:
         yes = not self.in_menu and any(_like(k, w) for k in ("LEAVE", "LOBBY", "MENU") for w in words if len(w) > 3)
         self._click("YES" if yes else "NO", (.5473 if yes else .4527, y))
 
+    def on_slots(self, frame):
+        what = "SLOT " + self.cfg["mission"].get("rejoin_slot", "A")
+        x, y = self.slot
+        if self.clicks.get("SELECT under " + what, 0) == 2 and what not in self.clicks:     # nothing happens: maybe the card first
+            self._click(what, (x, y - .13), .8)
+        self._click("SELECT under " + what, (x, y), 2)
+
     def on_title(self, frame):
         self._click("PLAY on the title screen", TITLE_PLAY)
 
@@ -254,7 +273,7 @@ class Menu:
         self._click("LOBBY", LOBBY_CARD, 4)
 
     def on_lobby(self, frame):
-        self.mode_set = None
+        self.mode_set, self.rejoining = None, False
         self._click("PLAY", PLAY)
 
     def on_tab(self, frame):
