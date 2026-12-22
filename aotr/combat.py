@@ -114,6 +114,7 @@ class Combat:
         self._titan_since = None    # since when we are in titan form
         self._crowd = (0, -99.0)    # most titans around our titan so far, and when that was
         self._titan_moves = 0       # moves used in titan form
+        self._used = {}             # when each of them was used last
         self._crowds = []           # how many stood there in the last few pictures: one odd picture does not count
         self._hunt = None           # going to a titan that is left far away: {since, turns, yaw, seen}
         self._goal = None           # the one we were going to: (direction, when seen, killed so far)
@@ -206,6 +207,7 @@ class Combat:
             self.log.info("now %s", "in titan form" if form == "titan" else "back on the gear")
             self.form = form
             self._titan_since, self._crowd, self._titan_moves = time.monotonic(), (0, time.monotonic()), 0
+            self._used = {}
             self._crowds, self._hunt = [], None
             if self.kills.left is not None:
                 self.log.info("  %d of %d titans killed so far", self.kills.done, self.kills.all)
@@ -810,6 +812,11 @@ class Combat:
         if crowd > self._crowd[0]:
             self._crowd = (crowd, now)
         if self._hunt or self._far_off(now, titans):
+            # The moves go on while it looks for the last ones and walks to them (until 2026-12-22 they stopped here for
+            # good when no titan was recognised). On the way to one that it sees it saves them a little.
+            wait = self.c.get("titan_walk_seconds", 8) if self._hunt and self._hunt["yaw"] is not None else 0
+            if self._titan_move(frame, now, crowd, wait):
+                return "titan_attack"
             return self._walk_to_the_last(frame, now)
         t, _ = vision.best_group(feet or titans)
         n = self._next(frame, "titan_skills")
@@ -833,35 +840,65 @@ class Combat:
                 self._look_around(frame, 48)
             self.safety.sleep(0.1)
             return "titan_wait"
-        # The moves reach far and smoke hides the titans, so don't wait until one is seen at the feet. Only for the last
-        # few, when they are far away, walk there first.
-        left, since = self.kills.left, now - self._move_at
+        # The moves reach far and smoke hides the titans, so don't wait until one is seen at the feet. Only when the last
+        # few are in sight but far away, walk there for a while first.
         reach = math.radians(self.c.get("titan_reach_degrees", 28))
-        many = left is None or left > self.c.get("hunt_left", 8) or any(self._direction(o.cx, o.cy)[1] > reach for o in titans)
-        idle = self._titan_moves == 0 or since > (self.c.get("titan_move_gap", 3.5) if many else self.c.get("titan_idle_seconds", 7))
-        if now - self._feet_at < self.c.get("keep_hitting_seconds", 0.8) or idle and n is not None:
+        far = titans and self.kills.left is not None and self.kills.left <= self.c.get("hunt_left", 8) \
+            and all(self._direction(o.cx, o.cy)[1] <= reach for o in titans)
+        if not far and (facing or not ahead) and self._titan_move(frame, now, crowd):
+            return "titan_attack"
+        if far and self._titan_move(frame, now, crowd, self.c.get("titan_walk_seconds", 8)):
+            return "titan_attack"
+        if now - self._feet_at < self.c.get("keep_hitting_seconds", 0.8):
             if feet and max(self._direction(o.cx, o.cy)[1] for o in feet) < math.radians(self.c.get("titan_walk_degrees", 55)):
                 self._walk()  # none of them right at the feet: a few steps closer
             else:
                 self._stop_moving()
-            # While a move plays the game ignores the keys. So press until the slot really goes on cooldown, instead of
-            # once every titan_move_gap (that cost up to 3 s after the stomp).
-            again = self._not_yet(frame, now)
-            if again or since > self.c.get("titan_move_gap", 3.5) and (facing or not ahead):
-                if self._press_next(frame, "titan_skills"):
-                    if not again:
-                        self.log.info("Colossal: %s %s with about %.0f titans around the feet%s",
-                                      "first move" if self._titan_moves == 0 else "move", self._pressed["key"], crowd,
-                                      "" if self.kills.left is None else ", %d left" % self.kills.left)
-                        self._titan_moves += 1
-                    self._move_at = time.monotonic()
-                    return "titan_attack"
+            if n is None:
                 self._clicks(self.c.get("titan_clicks", 2))
             return "titan_attack"
         if t is not None:
             self._walk()
             return "aim"
         return self._no_target(frame)
+
+    def _titan_move(self, frame, now, crowd, wait=0):
+        """The next move of the combo, over and over: as soon as one is ready and the last one is over (and at least wait
+        seconds after it). True = pressed one."""
+        # While a move plays the game ignores the keys. So press until the slot really goes on cooldown, instead of
+        # once every titan_move_gap (that cost up to 3 s after the stomp).
+        again, since = self._not_yet(frame, now), now - self._move_at
+        if not again and self._titan_moves and since < max(wait, self.c.get("titan_move_gap", 3.5)):
+            return False
+        blind = False
+        if not self._press_next(frame, "titan_skills"):
+            # None of them looks ready. They come back about 30 to 40 s after they were used, so when that is over press
+            # them anyway: should the slots be hard to read on some screen, the moves still go on.
+            blind = since > self.c.get("titan_blind_seconds", 12) and self._press_oldest(now)
+            if not blind:
+                return False
+        self._move_at = time.monotonic()
+        self._used[self._pressed["key"]] = self._move_at
+        if not again:
+            self.log.info("Colossal: %s %s with about %.0f titans around the feet%s%s",
+                          "first move" if self._titan_moves == 0 else "move", self._pressed["key"], crowd,
+                          "" if self.kills.left is None else ", %d left" % self.kills.left,
+                          " (it doesn't look ready, tried anyway)" if blind else "")
+            self._titan_moves += 1
+        return True
+
+    def _press_oldest(self, now):
+        """Press the Colossal move that was used the longest time ago, when it must be ready again by now."""
+        combo = self.k.get("titan_skills") or []
+        if not combo:
+            return False
+        at = min(range(len(combo)), key=lambda i: self._used.get(combo[i], -99.0))
+        if now - self._used.get(combo[at], -99.0) < self.c.get("titan_cooldown_seconds", 42):
+            return False
+        self.inp.tap(combo[at])
+        self._pressed = dict(which="titan_skills", at=at, key=combo[at], time=time.monotonic(), tries=99)
+        self._combo_at["titan_skills"] = at + 1
+        return True
 
     def _not_yet(self, frame, now):
         """The last Colossal move was pressed, but its slot is still ready: it did not go off."""

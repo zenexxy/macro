@@ -1,1 +1,1 @@
-The Update button also works while the repository is private.
+The Colossal now repeats its moves until every titan is dead.
