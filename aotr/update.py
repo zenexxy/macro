@@ -1,6 +1,7 @@
 """Gets the newest published version from GitHub and puts it in place of this one.
 
-A version is published by making a release in the repository. The settings of whoever updates stay: config.json is never in
+The newest version is whatever is on the main branch of the repository. To publish one: change version.txt, write what is new
+into the first line of news.txt, and push both with the rest. The settings of whoever updates stay: config.json is never in
 the download, only defaults.json is. What the player changed (= is different from the defaults of the version it came with)
 is kept, everything else takes the new defaults. webhook.txt and the logs are not touched.
 """
@@ -19,8 +20,9 @@ from pathlib import PurePosixPath
 from .config import CONFIG, DEFAULTS, ROOT, macros, use_macro
 
 REPO = "zenexxy/macro"
-LATEST = "https://api.github.com/repos/{repo}/releases/latest"
-PACKAGE = "https://codeload.github.com/{repo}/zip/refs/tags/{tag}"
+NEWEST = "https://api.github.com/repos/{repo}/commits/main"
+FILE = "https://raw.githubusercontent.com/{repo}/{commit}/{name}"
+PACKAGE = "https://codeload.github.com/{repo}/zip/{commit}"
 VERSION_FILE = ROOT / "version.txt"
 BACKUP = ROOT / "backup"            # the version before the last update
 MINE = {"config.json", "webhook.txt", "logs", "backup"}     # never touched, even if a download has them
@@ -64,16 +66,29 @@ def _get(url, seconds):
 
 
 def newest():
-    """{"version", "tag", "notes"} of the newest published version when it is newer than this one, else None."""
+    """{"version", "commit", "notes"} of the newest published version when it is newer than this one, else None. Everything is
+    then taken from that one commit, so nothing can change between looking and downloading."""
     try:
-        release = json.loads(_get(LATEST.format(repo=REPO), 15))
-        tag, notes = str(release["tag_name"]), str(release.get("body") or "").strip()
+        commit = json.loads(_get(NEWEST.format(repo=REPO), 15))["sha"]
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise ValueError
     except (ValueError, KeyError, TypeError):
         raise UpdateError("GitHub gave an answer that makes no sense") from None
-    there = numbers(tag)
+    version = _text(commit, "version.txt")
+    there = numbers(version)
     if there is None:
-        raise UpdateError(f"the newest version has a strange name ({tag[:20]})")
-    return {"version": tag.lstrip("v"), "tag": tag, "notes": notes} if there > (numbers(installed()) or (0,)) else None
+        raise UpdateError(f"the newest version has a strange name ({version[:20]})")
+    if there <= (numbers(installed()) or (0,)):
+        return None
+    try:
+        notes = _text(commit, "news.txt")
+    except UpdateError:
+        notes = ""      # nice to have
+    return {"version": version, "commit": commit, "notes": notes}
+
+
+def _text(commit, name):
+    return _get(FILE.format(repo=REPO, commit=commit, name=name), 15).decode("utf-8", "replace").strip()
 
 
 def unpack(data):
@@ -126,7 +141,7 @@ def merge(base, mine, new):
 
 def install(found):
     """Download, check, keep a copy of the old files, then replace them. Any problem = everything stays as it was."""
-    files = unpack(_get(PACKAGE.format(repo=REPO, tag=found["tag"]), 120))
+    files = unpack(_get(PACKAGE.format(repo=REPO, commit=found["commit"]), 120))
     if files["version.txt"].decode("utf-8", "replace").strip() != found["version"]:
         raise UpdateError("the download is another version than announced")
     try:
