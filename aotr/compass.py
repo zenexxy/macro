@@ -124,28 +124,25 @@ class Panorama:
 
 
 class Compass:
-    """The saved panoramas of a map. Their middle is the direction in which the boosts should go. The sky does not look the
-    same on every PC, so there can be more than one: compass_x.png, compass_x_2.png, ..."""
+    """The saved panoramas of a map. Their middle is the direction in which the boosts should go. The mountains are the same
+    everywhere, but the clouds are not: with other graphics settings the game draws completely different ones. So there can
+    be more than one panorama, compass_x.png, compass_x_2.png, ... The first one that surely fits is the one of this PC."""
 
     def __init__(self, name):
         stem, end = os.path.splitext(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))
         paths = [stem + end] + ["%s_%d%s" % (stem, i, end) for i in range(2, 10)]
-        self.maps, self._fov = [Panorama(p) for p in paths if os.path.exists(p)], FLYING[0]
+        self._all, self._fov = [Panorama(p) for p in paths if os.path.exists(p)], FLYING[0]
+        self.maps = self._all       # only the right one, once it is known
         self.best = None        # the last look: (right, down, score, margin), however bad
 
-    def _fit(self, b, up, reach):
-        """How b fits the panoramas, the best of them. That one comes first from then on."""
-        best = None
-        for m in list(self.maps):
-            r = compare(m.map, b, up, reach, SEEN, m.known, FAST)
-            if best is None or r[2] > best[2]:
-                best = r
-                if m is not self.maps[0]:
-                    self.maps.remove(m)
-                    self.maps.insert(0, m)
-            if r[2] > .55 and r[3] > .1:
+    def _fit(self, b, up, reach, maps):
+        """How b fits these panoramas: (right, down, score, margin, which one), the best of them."""
+        found = []
+        for m in maps:
+            found.append(compare(m.map, b, up, reach, SEEN if m is self._all[0] else SPAWN, m.known, FAST) + (m,))
+            if found[-1][2] > .55 and found[-1][3] > .1:
                 break
-        return best
+        return max(found, key=lambda r: r[2])
 
     def look(self, frame, reach=16):
         """(degrees that we look too far right, too far down, score, sure), or None when these are not the known
@@ -153,8 +150,15 @@ class Compass:
         reach = how many degrees up or down the camera can be off."""
         if not self.maps:
             return None
-        self.best = yaw, pitch, score, margin = self._fit(unroll(small(frame), ppd=FAST), 0, reach)
-        if score > .45 and margin > .1:
+        b, sure = unroll(small(frame), ppd=FAST), lambda r: r[2] > .45 and r[3] > .1
+        found, others = self._fit(b, 0, reach, self.maps), [m for m in self._all if m not in self.maps]
+        if others and not sure(found):      # Roblox can change its graphics quality by itself, and the clouds with it
+            other = self._fit(b, 0, reach, others)
+            found = other if sure(other) else found
+        yaw, pitch, score, margin, which = found
+        self.best = yaw, pitch, score, margin
+        if sure(found):
+            self.maps = [which]
             return yaw, pitch, score, True
         return (yaw, pitch, score, False) if score > .39 and margin > .035 and abs(pitch) < 6 else None
 
@@ -166,7 +170,9 @@ class Compass:
             return None
         best, frame = None, small(frame)
         for fov in sorted(FLYING, key=lambda v: v != self._fov):    # the one that fitted last time comes first
-            yaw, pitch, score, margin = self._fit(unroll(frame, round(up), fov, FAST), round(up), 10)
+            yaw, pitch, score, margin, which = self._fit(unroll(frame, round(up), fov, FAST), round(up), 10, self.maps)
+            if which is not self._all[0] and len(self.maps) > 1 and score < .5:
+                score = 0.      # not known yet whether this is the sky of this PC: rather nothing than a wrong direction
             if best is None or score > best[2]:
                 best = yaw, pitch, score, margin
                 self._fov = fov

@@ -1,1 +1,1 @@
-The straight line is back, also when you press START yourself, and Calibrate can no longer save a wrong mouse speed.
+Finds the straight line on PCs where the game draws other clouds too.
