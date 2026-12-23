@@ -17,6 +17,7 @@ YAWS, UP, DOWN = 48, 30, 22     # how far it reaches to each side, up and down
 FLYING = 95, 90, 100, 105, FOV       # while we fly the game shows more at once (field of view); standing on the ground it is FOV
 SEEN = -100, 125                # further to the sides the panoramas have nothing to compare with
 SPAWN = -55, 75                 # that far we may stand turned to the left and right at the start (seen: 32 left to 54 right)
+LEVEL = 3.75                    # the panoramas count up and down from a camera that looks so much down
 _grids = {}
 
 
@@ -135,14 +136,31 @@ class Compass:
         self.maps = self._all       # only the right one, once it is known
         self.best = None        # the last look: (right, down, score, margin), however bad
 
-    def _fit(self, b, up, reach, maps):
-        """How b fits these panoramas: (right, down, score, margin, which one), the best of them."""
-        found = []
+    def _fit(self, picture, up, reach, maps, fov=FOV):
+        """How the picture fits these panoramas: [(right, down, score, margin, which one)]."""
+        found, views = [], {}
         for m in maps:
-            found.append(compare(m.map, b, up, reach, SEEN if m is self._all[0] else SPAWN, m.known, FAST) + (m,))
-            if found[-1][2] > .55 and found[-1][3] > .1:
+            first = m is self._all[0]
+            used = up if first or not up else round(up - LEVEL)
+            if used not in views:
+                views[used] = unroll(picture, used, fov, FAST)
+            r = compare(m.map, views[used], up, reach, SEEN if first else SPAWN, m.known, FAST)
+            if not first and -30 < r[1] < 25:
+                # the others are drawn from the true angles: once we know about how far up the camera looks, they fit far
+                # better (looking 12 degrees down: .9 instead of .5), and then nothing else comes close
+                real = round(-r[1] - LEVEL)
+                if abs(real - used) > 2:
+                    again = compare(m.map, unroll(picture, real, fov, FAST), -r[1], 6, SPAWN, m.known, FAST)
+                    r = again if again[2] > r[2] else r
+            found.append(r + (m,))
+            if r[2] > .55 and r[3] > .1:
                 break
-        return max(found, key=lambda r: r[2])
+        return found
+
+    def _needs(self, which):
+        """The score from which on it is surely this panorama. Standing in front of the right one of the others gives .78 to
+        .95, the wrong sky up to .51."""
+        return .45 if which is self._all[0] else .6
 
     def look(self, frame, reach=16):
         """(degrees that we look too far right, too far down, score, sure), or None when these are not the known
@@ -150,17 +168,18 @@ class Compass:
         reach = how many degrees up or down the camera can be off."""
         if not self.maps:
             return None
-        b, sure = unroll(small(frame), ppd=FAST), lambda r: r[2] > .45 and r[3] > .1
-        found, others = self._fit(b, 0, reach, self.maps), [m for m in self._all if m not in self.maps]
+        picture, sure = small(frame), lambda r: r[2] > self._needs(r[4]) and r[3] > .1
+        best = lambda maps: max(self._fit(picture, 0, reach, maps), key=lambda r: r[2] - self._needs(r[4]))
+        found, others = best(self.maps), [m for m in self._all if m not in self.maps]
         if others and not sure(found):      # Roblox can change its graphics quality by itself, and the clouds with it
-            other = self._fit(b, 0, reach, others)
+            other = best(others)
             found = other if sure(other) else found
         yaw, pitch, score, margin, which = found
         self.best = yaw, pitch, score, margin
         if sure(found):
             self.maps = [which]
             return yaw, pitch, score, True
-        return (yaw, pitch, score, False) if score > .39 and margin > .035 and abs(pitch) < 6 else None
+        return (yaw, pitch, score, False) if score > self._needs(which) - .06 and margin > .035 and abs(pitch) < 6 else None
 
     def look_up(self, frame, up):
         """The same while we fly and look about that many degrees up: (right, down, score, standing), or None. down is
@@ -168,10 +187,10 @@ class Compass:
         In the boost pictures of the night of 2026-12-22: at most 1 degree off, scores .49 to .74."""
         if not self.maps:
             return None
-        best, frame = None, small(frame)
+        best, picture = None, small(frame)
         for fov in sorted(FLYING, key=lambda v: v != self._fov):    # the one that fitted last time comes first
-            yaw, pitch, score, margin, which = self._fit(unroll(frame, round(up), fov, FAST), round(up), 10, self.maps)
-            if which is not self._all[0] and len(self.maps) > 1 and score < .5:
+            yaw, pitch, score, margin, which = max(self._fit(picture, round(up), 10, self.maps, fov), key=lambda r: r[2])
+            if len(self.maps) > 1 and score < (.47 if which is self._all[0] else .5):
                 score = 0.      # not known yet whether this is the sky of this PC: rather nothing than a wrong direction
             if best is None or score > best[2]:
                 best = yaw, pitch, score, margin
