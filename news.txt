@@ -1,1 +1,1 @@
-Uses skill 5 again when 4 spears are left, finds the bars again when they moved, and leaves faster before a restart.
+New way to gather the titans: 6 boosts in a curve from left to right.

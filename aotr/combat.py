@@ -1181,7 +1181,7 @@ class Combat:
         return True
 
     def _gather_on(self, frame):
-        """The way the player wants it: boosts straight ahead (gather_route), then look down and double backflip twice.
+        """The way the player wants it: boosts across the map (gather_route), then look down and double backflip twice.
         The titans come after us meanwhile."""
         g, now = self._gather, time.monotonic()
         return self._route(frame, g, now) if g["stage"] == "route" else self._flips_up(frame, g, now)
@@ -1207,7 +1207,8 @@ class Combat:
 
     def _route(self, frame, g, now):
         """gather_route = the direction of every boost, in degrees from the way we looked at the start of the
-        mission. The camera stays boost_degrees up the whole time and W stays held. No hooks: from up here they
+        mission. On Outskirts a curve: to the left first, then a bit more to the right after every two boosts (the player,
+        2026-12-23 13:14). The camera stays boost_degrees up the whole time and W stays held. No hooks: from up here they
         only catch the ground or a tree and pull us down."""
         route, since = self.c["gather_route"], now - self._boosted_at
         every = self.c.get("boost_every_seconds", 2.5)
@@ -1234,9 +1235,13 @@ class Combat:
             self._turn_to(g.get("side", math.radians(route[min(g["boosts"], len(route) - 1)])))
             up = self._over_the_wall(g) if self._gate else self.c.get("low_boost_degrees", 45) if low else None
             g["boosts"] += 1
+            if up is None and g["boosts"] >= self.c.get("level_boosts_from", 5):    # high enough: the fight starts from the same height as ever
+                up = min(self.c.get("level_boost_degrees", 14), self.c.get("boost_degrees", 16))
             log.save_frame(frame, "boost%d" % g["boosts"], ext="jpg", keep=40)
-            return self._boost("boost %d of %d%s" % (g["boosts"], len(route), " (low over the ground: steeper)" if low else
-                                                     "" if up is None else ", %.0f degrees up" % up), up)
+            side = round(math.degrees(self._yaw))
+            return self._boost("boost %d of %d%s%s" % (g["boosts"], len(route), " (low over the ground: steeper)" if low else
+                                                       "" if up is None else ", %.0f degrees up" % up,
+                                                       ", %d degrees to the %s" % (abs(side), "right" if side > 0 else "left") if side else ""), up)
         self._walk()
         self.safety.sleep(0.03)
         return "gather"
@@ -1329,6 +1334,8 @@ class Combat:
             return
         g["down"] = g.get("down", 0) + 1 if seen[3] else 0
         off = seen[0] - self.c.get("start_degrees", 0) - math.degrees(self._yaw), seen[1] - math.degrees(self._pitch)
+        if abs(off[0]) > 8 and seen[2] < .6 and abs(self._yaw) > .1:
+            return      # to the side the panorama has less to compare with: no big turn there because of a weak look
         if max(abs(off[0]), abs(off[1])) > 1.5:
             self.log.info("  in the air: we look %.0f degrees too far to the %s and %.0f too far %s (%.0f %% sure) -> turning back",
                           abs(off[0]), "right" if off[0] > 0 else "left", abs(off[1]), "down" if off[1] > 0 else "up", 100 * seen[2])
