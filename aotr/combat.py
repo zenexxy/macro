@@ -5,10 +5,10 @@ map so that the titans follow, fight them in one pile, transform at a full bar, 
 Shiganshina Breach (since 2026-12-22 the same way, compass "gate"): boosts over the wall at the gate, where all titans of
 the first part stand, the same fight until they are dead, cutscene, then on the roof of the headquarters transform at
 once, jump off towards the titans and stomp until all five waves are dead.
+Out of spears on Outskirts: back to the start and refill there (refill.py).
 The older way to fight (hover false), from one titan to the next:
   on the gear:   launch into the sky -> pick one titan and stay on it -> grapple there with W held
                  -> dive at it, fire while the distance number is in range -> backflip away before it can hit
-                 -> refill at 0 spears
   after the cutscene (HQ bar on screen): shift (skill 1) -> titan form: walk at them, hit, titan skills
 
 Behind a wall: the outline of a titan shines through walls, but the number under the crosshair is the distance
@@ -22,6 +22,7 @@ from .calibrate import UP_DOWN, focal
 from .height import Height
 from .kills import Kills
 from .numbers import BEHIND
+from .refill import Refill
 from .spear import Spear, flight
 
 UP_LIMIT = math.radians(80)  # Roblox stops the camera here, looking up or down
@@ -149,10 +150,7 @@ class Combat:
         self._leg_hook = self.k["left_hook"]
         self._trip_since = None     # flying: since when, and how big the target was then
         self._trip_size = 0.0
-        self._refill_since = None
-        self._refill_block = -99.0
-        self._refill_turns = 0
-        self._at_refill = self._last_r = -99.0
+        self.refill = Refill(self)  # out of spears: back to the start for new ones
 
     # -- reading ---------------------------------------------------------------
     def update_phase(self, frame):
@@ -230,8 +228,6 @@ class Combat:
         self.last_hud = hud = self.read_hud(frame)
         self.update_phase(frame)
         form = self._believe(vision.player_form(frame, self.cfg))
-        if form is None and self._refill_since is not None and vision.refill_icon(frame, self.cfg):
-            return self._refill(frame) or "refill"  # the HUD also hides for a moment while refilling
         if form is None:  # no fight HUD: cutscene, black screen or the end panel - hands off
             self._stop_moving()
             self.last_titans = 0
@@ -287,7 +283,7 @@ class Combat:
         if vision.washed_out(frame, self.cfg):
             if form == "gear" and self.c.get("hover", False) and self._gathered:
                 self._track_height(time.monotonic())
-                if self._landing():  # blind, but we know how we fall
+                if self.refill.stage is None and self._landing():  # blind, but we know how we fall
                     return self._flip_up("falling too low in the flash")
             self.safety.sleep(0.05)  # flash / explosion: wait for a readable picture
             return "washed_out"
@@ -319,14 +315,6 @@ class Combat:
             did = self._backflip("%.0f from the titan" % self._dist)
             if did:
                 return did
-        filling = time.monotonic() - self._at_refill < 4 and spears < 0.9  # stay until it is full
-        if form == "gear" and (spears < 0.06 or filling):
-            did = self._refill(frame)
-            if did:
-                return did
-        else:
-            self._refill_since, self._refill_turns = None, 0
-
         if form == "gear" and self._want_gather():
             return self._gather_on(frame)
         t = self._pick(frame)
@@ -1382,9 +1370,11 @@ class Combat:
         self._track_height(now)
         if self._want_gather():
             return self._gather_on(frame)
+        if self.refill.stage is not None:
+            return self._rise(now) or self.refill.go(frame, hud["spears"], now)
         if self._gas_gone is not None and now - self._gas_gone > 1 and not self._shift_due:
             return self._on_the_ground(frame, spears, now)
-        did = self._rise(now) or self._off_the_ground(now)
+        did = self._rise(now) or self.refill.go(frame, hud["spears"], now) or self._off_the_ground(now)
         if did:
             return did
         if self._last_ones():
@@ -1393,14 +1383,6 @@ class Combat:
             did = self._fly_to_the_last(frame, now)
             if did:
                 return did
-        if not self._shift_due and not self._shifted and spears < 0.06 and now - self._fired_at > self.c.get("refill_after_seconds", 10) \
-                or now - self._at_refill < 4 and spears < .9:
-            did = self._refill(frame)
-            if did:
-                return did
-        else:
-            self._refill_since, self._refill_turns = None, 0
-
         if self._pitch < math.radians(78):
             self._camera_down()
         if self._beat is not None:  # something was just used: grapple in, then flip up
@@ -1897,6 +1879,8 @@ class Combat:
             if self._no_effect < 2:
                 if self._gather and self._gather.get("stage") == "route":
                     return self._boost("the boost did not go off: again")
+                if self.refill.stage == "fly":
+                    return self._boost("  the boost did not go off: again", -math.degrees(self._pitch))
                 if self._rising is not None:
                     return self._boost_up("the boost did not go off: again", self._rising[1])
                 return self._hop("the last one did not go off: again")
@@ -2127,44 +2111,6 @@ class Combat:
         self._combo_at[which] = at + 1
         self.safety.sleep(self.c.get("skill_gap_seconds", 0.06))
         return True
-
-    # -- refill ----------------------------------------------------------------
-    def _refill(self, frame):
-        """0 spears: fly to the refill canisters (the black icon with gold bottles the game shows) and
-        press R there. R does nothing anywhere else. Gives up after a while and fights with skills."""
-        now = time.monotonic()
-        if now < self._refill_block or not self.c.get("refill", True):
-            return None
-        if self._refill_since is None:
-            self._refill_since = now
-            self._stop_moving()
-            self.log.info("no spears left -> flying to the refill")
-        if now - self._refill_since > self.c.get("refill_give_up_seconds", 40):
-            self.log.info("did not reach the refill -> going on with skills only")
-            self._refill_block, self._refill_since = now + 60, None
-            self._stop_moving()
-            return None
-        icon = vision.refill_icon(frame, self.cfg)
-        if icon is None:
-            self._stop_moving()
-            self._refill_turns += 1
-            if self._refill_turns > 9:
-                self._refill_turns = 0
-                return self._launch()
-            self._look_around(frame)
-            return "refill_search"
-        self._refill_turns = 0
-        x, y, size = icon
-        self._aim(frame, x, y)
-        if size >= self.c.get("refill_reach_size", 0.04):  # standing next to it
-            self._stop_moving()
-            self._walk()
-            if now - self._last_r > 0.8:
-                self.inp.tap(self.k["reload"])
-                self._last_r = self._at_refill = now
-            return "refill"
-        self._fly(size)
-        return "refill_fly"
 
     # -- nothing to see --------------------------------------------------------
     def _no_target(self, frame):

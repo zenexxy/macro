@@ -1,1 +1,1 @@
-Boosting off the ground works now: it keeps looking up until the boost has carried you, then looks down.
+New on Outskirts: out of thunder spears, it flies back to the start, refills there and goes on fighting.

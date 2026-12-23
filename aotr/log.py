@@ -46,7 +46,7 @@ def save_frame(frame, name, log_dir="logs", ext="png", keep=None):
     """Save a picture of the game window (debugging only) without holding up the fight: a thread of its own writes it.
     keep=N deletes older pictures with the same name. When the disk can't keep up, pictures are left out."""
     global _writer
-    if not PICTURES[0] and not name.startswith(("fail", "raw", "regions", "reward", "offline", "screen")):
+    if not PICTURES[0] and not name.startswith(("fail", "raw", "regions", "reward", "offline", "screen", "refill")):
         return None
     p = ROOT / log_dir / "frames" / f"{time.strftime('%H%M%S')}_{name}.{ext}"
     if _writer is None:

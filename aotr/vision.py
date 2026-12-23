@@ -293,26 +293,6 @@ def player_form(frame, cfg):
     return "titan" if hud_visible(frame) and share < 0.02 else None
 
 
-def refill_icon(frame, cfg):
-    """(x, y, width) of the refill marker, a black square with two gold bottles, or None."""
-    H, W = frame.shape[:2]
-    v = cv2.max(cv2.max(frame[..., 0], frame[..., 1]), frame[..., 2])
-    dark = cv2.compare(v, 38, cv2.CMP_LT)
-    n, _, st, _ = cv2.connectedComponentsWithStats(dark)
-    lo, hi = int(.0055 * W), int(.09 * W)
-    best = None
-    for i in np.where((st[:, 2] >= lo) & (st[:, 2] <= hi) & (st[:, 3] >= lo) & (st[:, 3] <= hi))[0]:
-        x, y, w, h, area = (int(q) for q in st[i])
-        if y < .075 * H or (y > .86 * H and .25 * W < x < .75 * W) or y > .93 * H:
-            continue  # Roblox's own bar, skill slots, gear icon
-        if not .8 < w / h < 1.25 or area < .48 * w * h:
-            continue
-        g = float((_gold(frame, [x / W, y / H, w / W, h / H]) > 0).mean())
-        if .15 <= g <= .32 and (best is None or w > best[2] * W):
-            best = ((x + w / 2) / W, (y + h / 2) / H, w / W)
-    return best
-
-
 # --- titans ---------------------------------------------------------------
 @dataclass
 class Titan:

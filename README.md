@@ -19,6 +19,8 @@ It only looks at the screen and presses keys and moves the mouse, the way you wo
 - Set up the first mission yourself (map, mode, difficulty). The macro takes over once you are in the mission.
 - **Shiganshina Breach**: just stand where the mission starts. The macro finds the gate in the wall, boosts over it to the titans outside, skips the cutscene and transforms on the roof of the headquarters.
 
+- **Outskirts Skirmish**: when it is out of thunder spears and no skill is ready, it flies back to the wall where the mission starts, refills at the gas bottles there and starts again with its boosts. (Off: `refill` in `config.json`.)
+
 ## The window
 
 - **START** (or **F6** in the game) starts. **STOP** or **F12** stops at once and lets go of every key. It pauses by itself when Roblox is not in front.
