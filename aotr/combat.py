@@ -60,6 +60,7 @@ class Combat:
         self._ground_said = -99.0, 9999.0  # last certain white number: (time, number)
         self._ground = 0            # pictures in a row that say we stand on the ground
         self._ground_since = None   # since when they do
+        self._rising = None         # (until when, degrees up): boosting up out of the fight, the camera has to stay up
         self._beat = None           # open map: what we just used and wait for: {key, at, quiet, popped}
         self._spear = Spear(self.c.get("spear_near", 30), self.c.get("near_seconds", .35))  # our own spear: the left number at the crosshair
         self._idle = 0              # backflips in a row without a spear or a skill in between
@@ -1383,7 +1384,7 @@ class Combat:
             return self._gather_on(frame)
         if self._gas_gone is not None and now - self._gas_gone > 1 and not self._shift_due:
             return self._on_the_ground(frame, spears, now)
-        did = self._off_the_ground(now)
+        did = self._rise(now) or self._off_the_ground(now)
         if did:
             return did
         if self._last_ones():
@@ -1436,7 +1437,7 @@ class Combat:
         if self._empty >= self.c.get("max_empty_uses", 6):
             self._empty = 0
             self._let_go_hooks()
-            return self._boost("no titan below us and no damage for a while -> one boost ahead")
+            return self._boost_up("no titan below us and no damage for a while -> one boost ahead")
         key = self._what_next(frame, spears)
         if key is None:
             self._let_go_hooks()
@@ -1473,7 +1474,7 @@ class Combat:
         if spears >= .06:
             self.log.info("backflips without using anything -> one spear, whatever the combo says")
             return self._use(frame, "m1", now)
-        return self._boost("backflips without using anything and no spears -> one boost ahead")
+        return self._boost_up("backflips without using anything and no spears -> one boost ahead")
 
     def _confirmed(self, now):
         """A certain number has just told us how high we are."""
@@ -1776,7 +1777,28 @@ class Combat:
         self._beat, self._ground_since, self._hops, self._ground = None, None, 0, 0
         self._let_go_hooks()
         self._face_the_heap()
-        return self._boost("on the ground (%.0f high): looking up and boosting" % self._dist, self.c.get("escape_degrees", 65))
+        return self._boost_up("on the ground (%.0f high): looking up and boosting" % self._dist, self.c.get("escape_degrees", 65))
+
+    def _boost_up(self, why, up=None):
+        """A boost out of the fight, where the camera otherwise looks straight down. The game keeps pushing us to where the
+        camera looks for a moment, so that has to stay up until we are really on our way. (Until 2026-12-22 it turned down
+        again at once: in the night run we were still on the ground after nearly every one of these boosts.)"""
+        up = self.c.get("boost_degrees", 16) if up is None else up
+        did = self._boost(why, up)
+        self._rising = time.monotonic() + self.c.get("boost_hold_seconds", 1.0), up
+        self._up.clear()    # nothing to be read up there, and what we knew about our height is over
+        return did
+
+    def _rise(self, now):
+        """Such a boost is carrying us up: keep looking up and flying ahead. None = over, on with the fight."""
+        if self._rising is None:
+            return None
+        if now < self._rising[0]:
+            self._walk()
+            self.safety.sleep(.02)
+            return "rise"
+        self._rising = None
+        return None
 
     def _flip_up(self, why):
         """Backflip as soon as the gas bar allows it. From the ground it does not lift us, so boost up instead."""
@@ -1794,7 +1816,7 @@ class Combat:
         if self._ground >= 3 or self._hops > 2 or self._standing(now):
             self._hops, self._ground, self._ground_since = 0, 0, None
             self._face_the_heap()
-            return self._boost("down on the ground (%s high): up and away" % where, self.c.get("escape_degrees", 65))
+            return self._boost_up("down on the ground (%s high): up and away" % where, self.c.get("escape_degrees", 65))
         return self._hop("%s (%s high)" % (why, where))
 
     def _height(self):
@@ -1875,6 +1897,8 @@ class Combat:
             if self._no_effect < 2:
                 if self._gather and self._gather.get("stage") == "route":
                     return self._boost("the boost did not go off: again")
+                if self._rising is not None:
+                    return self._boost_up("the boost did not go off: again", self._rising[1])
                 return self._hop("the last one did not go off: again")
             self.log.info("a titan holds us: boosts and flips do nothing -> pressing W A S D")
             self._stop_moving()
