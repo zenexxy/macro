@@ -23,10 +23,7 @@
         "gather_route": [
           -15,
           -15,
-          0,
-          0,
-          15,
-          15
+          60
         ],
         "hunt_boost_degrees": 25,
         "hunt_near_boost_degrees": 5,
@@ -529,12 +526,9 @@
     "gather_route": [
       -15,
       -15,
-      0,
-      0,
-      15,
-      15
+      60
     ],
-    "gather_route_comment": "One number per boost (double Space): its direction in degrees from the way you look when the mission starts, + = right, - = left, 0 = straight ahead. Outskirts: a curve from left to right.",
+    "gather_route_comment": "One number per boost (double Space): its direction in degrees from the way you look when the mission starts, + = right, - = left, 0 = straight ahead. Outskirts: two to the left, then a turn of 75 degrees to the right and one more.",
     "titan_near_degrees": 38,
     "titan_walk_degrees": 55,
     "titan_first_seconds": 10,

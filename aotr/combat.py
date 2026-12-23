@@ -1207,8 +1207,8 @@ class Combat:
 
     def _route(self, frame, g, now):
         """gather_route = the direction of every boost, in degrees from the way we looked at the start of the
-        mission. On Outskirts a curve: to the left first, then a bit more to the right after every two boosts (the player,
-        2026-12-23 13:14). The camera stays boost_degrees up the whole time and W stays held. No hooks: from up here they
+        mission. On Outskirts two to the left, then a turn of 75 degrees to the right and one more (the player, 2026-12-23
+        13:29). The camera stays boost_degrees up the whole time and W stays held. No hooks: from up here they
         only catch the ground or a tree and pull us down."""
         route, since = self.c["gather_route"], now - self._boosted_at
         every = self.c.get("boost_every_seconds", 2.5)
@@ -1229,6 +1229,8 @@ class Combat:
                 g.update(stage="flips", flips=0, since_flips=now)
                 self._stop_moving()
                 self._look_at_pitch(UP_LIMIT)
+                if not self._gate:      # the fight always faced straight across the map: boosts off the ground go that way
+                    self._turn_to(0.0)
                 return "gather"
         elif (since > every and self._gas_ok) or since > every + 2.5:
             low = g["boosts"] and not self._gate and self._low_over_ground(frame, g)
