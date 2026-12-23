@@ -1641,6 +1641,7 @@ class Combat:
                     key, since = "spear", 0.0
                 elif b["tries"] < 3 and not self._landing():
                     self.log.info("  M1 did not throw a spear -> again")
+                    log.save_frame(frame, "no_spear_less", ext="jpg", keep=10)
                     self.inp.tap(self.k["slash"], hold=0.04)
                     self._spear.fire(time.monotonic(), self._far(.9))
                     b.update(at=now, tries=b["tries"] + 1, changed=0, lands=self._spear.lands, count=vision.spear_count(frame, self.cfg))

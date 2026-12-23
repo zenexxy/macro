@@ -1,6 +1,7 @@
 """Read-only capture of the Roblox window. Takes screenshots of the window's client area - nothing else."""
 import ctypes
 import sys
+import time
 
 import cv2
 import numpy as np
@@ -65,6 +66,17 @@ def scaling(hwnd):
         return 100
 
 
+def refresh_rate():
+    """How often the main screen shows a new picture, in Hz, or None."""
+    try:
+        dc = user32.GetDC(None)
+        hz = ctypes.windll.gdi32.GetDeviceCaps(wintypes.HDC(dc), 116)   # VREFRESH
+        user32.ReleaseDC(None, dc)
+        return hz if hz > 1 else None
+    except Exception:
+        return None
+
+
 class WindowCapture:
     def __init__(self):
         import mss
@@ -110,6 +122,28 @@ class WindowCapture:
                                "width": width, "height": height})
         piece = cv2.cvtColor(np.asarray(shot), cv2.COLOR_BGRA2BGR)
         return piece if h == HIGH else cv2.resize(piece, size, interpolation=cv2.INTER_LINEAR if h < 1.3 * HIGH else cv2.INTER_AREA)
+
+    def speeds(self, pictures=10):
+        """How many pieces of the middle a second we get, the way mss does it and without CAPTUREBLT (which waits for
+        see-through windows), and how alike the two are (1 = the same). Only for the log so far: one PC gets 30 a second
+        and another one 72. None = could not be measured."""
+        try:
+            from mss import windows as where
+            where = getattr(where, "gdi", where)
+            flag, out, last = where.CAPTUREBLT, [], []
+            try:
+                for value in (flag, 0):
+                    where.CAPTUREBLT = value
+                    begin = time.perf_counter()
+                    for _ in range(pictures):
+                        piece = self.grab_middle()
+                    out.append(pictures / (time.perf_counter() - begin))
+                    last.append(piece.astype(np.float32).ravel())
+            finally:
+                where.CAPTUREBLT = flag
+            return out[0], out[1], float(np.corrcoef(*last)[0, 1])
+        except Exception:
+            return None
 
     def to_screen(self, fx, fy):
         """A place in the last picture (share of its width and height) -> absolute screen pixel (for clicks)."""

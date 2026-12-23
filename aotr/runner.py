@@ -49,6 +49,7 @@ class Runner:
         self.menu = Menu(cfg, inp, safety, reader, self.offline)
         self._menu_tries = 0
         self._fitted = False
+        self._measured = False      # how fast pictures of this screen come, once for the log
         self._mission_since = None  # when this mission started
         self._joins = 0             # how often the game was opened anew in a row
 
@@ -106,6 +107,11 @@ class Runner:
                 raise RobloxNotInFront()
             self.cap.layout.note = self.log.info
             self.log.info("Roblox is %dx%d, display scaling %d %%", *self.cap.rect[2:], capture.scaling(hwnd))
+            if not self._measured:
+                self._measured = True
+                speeds = self.cap.speeds()
+                self.log.info("screen: %s Hz, %s", capture.refresh_rate() or "?", "speed unknown" if speeds is None else
+                              "%.0f pictures a second in the middle (%.0f the other way, %.2f the same)" % speeds)
         self._fitted = True
 
     # ---------------------------------------------------------------------------
@@ -208,12 +214,12 @@ class Runner:
 
     def _too_long(self, frame):
         """The mission is not done after restart_minutes. Not while the bars are hidden or every titan is dead: then it
-        is just about to end."""
+        is just about to end. (But not hidden for more than a minute: then they can't be read, 2026-12-23 11:03.)"""
         minutes = self.cfg["mission"].get("restart_minutes", 0)
-        if not minutes or self._mission_since is None or time.monotonic() - self._mission_since < 60 * minutes \
-                or not vision.hud_visible(frame):
+        if not minutes or self._mission_since is None:
             return False
-        if self.combat.kills.left == 0 and time.monotonic() - self._mission_since < 60 * minutes + 30:
+        over = time.monotonic() - self._mission_since - 60 * minutes
+        if over < 0 or over < 60 and not vision.hud_visible(frame) or over < 30 and self.combat.kills.left == 0:
             return False
         if rejoin.possible():
             return True

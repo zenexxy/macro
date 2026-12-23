@@ -33,7 +33,7 @@ def leave(hwnd, safety):
         safety.sleep(.25)
         if not user32.IsWindow(hwnd) or not user32.IsWindowVisible(hwnd):
             return True
-        if i == 40 and pid.value:
+        if i == 9 and pid.value:     # it asks "leave?" instead of closing (50 of 50 times), so don't wait long
             log.get().info("  Roblox does not close -> ending it")
             subprocess.run(["taskkill", "/F", "/PID", str(pid.value)], capture_output=True, creationflags=0x08000000)
     return False

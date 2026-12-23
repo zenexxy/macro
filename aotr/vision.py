@@ -91,9 +91,18 @@ def ammo_fraction(frame, cfg):
 
 
 def spears_left(frame, cfg):
-    """How many spears are left, 8 = eight or more: there are always 8 icons, however many we can carry."""
-    share = ammo_fraction(frame, cfg)
-    return 8 if share is None else int(8 * share + .45)
+    """How many spears are left, 8 = eight or more: there are always 8 icons, however many we can carry.
+    Counts the white icons where they stand on the black bar. (The share of white is no measure for it: on a screen where
+    they are drawn a bit softer, 4 spears looked like 3, and skill 5 was left out. 2026-12-23, 43 of 59 times.)"""
+    x, y, w, h = cfg["regions"]["ammo_icons"]
+    band = crop(frame, [x - .003, y + .56 * h, w + .003, .24 * h])
+    if band.size == 0:
+        return 8
+    hsv = cv2.cvtColor(band, cv2.COLOR_BGR2HSV)
+    white = ((hsv[..., 2] >= 140) & (hsv[..., 1] <= 50)).mean(axis=0) >= .5
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], white.astype(np.int8), [0]])))
+    wide = (edges[1::2] - edges[::2]) / (frame.shape[1] / 2560)
+    return min(8, int(((wide >= 5) & (wide <= 24)).sum()))
 
 
 # --- skills ---------------------------------------------------------------

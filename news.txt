@@ -1,1 +1,1 @@
-Reads the reward amounts for Discord on PCs that draw them blurred.
+Uses skill 5 again when 4 spears are left, finds the bars again when they moved, and leaves faster before a restart.

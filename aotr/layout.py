@@ -129,6 +129,9 @@ class Layout:
         self.tabs = Map.about(k, (0, 0), (0, 0))
         self.page = Map.about(k, (W / 2, H / 2), (w / 2, h / 2))
         self.found = {}             # what was measured: {"bars": how well it fits, ...}
+        self._agreed = set()        # ... and a second look a bit later found it at the same place
+        self._there = {}            # when it was last seen
+        self._looks = {}
         self._kept = set()
         self._looked = {}
         self._parts = [(self.world, (0, 0, W, H))]
@@ -149,26 +152,26 @@ class Layout:
         out = np.zeros((H, W, 3), np.uint8)
         self.bars.put(out, window, BARS)
         bars = vision.hud_visible(out) and framed(out)
-        if self._due("bars", bars):
+        if self._due("bars", bars, fight):
             fit, found = self._find("bars", window)
             if fit >= .5:
                 before, self.bars = self.bars, found
                 self.bars.put(out, window, BARS)
                 bars = vision.hud_visible(out) and framed(out)
                 if bars:
-                    self._tell("bars", fit, before)
+                    self._tell("bars", fit, before, 3)
                     self.keep("mission")
                 else:           # something else that is gold
                     self.bars = before
         if bars:
-            if self._due("goals", True):
+            if self._due("goals", True, fight):
                 fit, found = self._find("goals", window)
                 if fit >= .5:
                     before, title = self.goals, _gold_marks()["goals"][1]
                     off = [abs(a - b) for a, b in zip(found.point(*title), before.point(*title))]
                     if max(off) >= 8 * before.m:    # else as expected; the lines below the title fit better that way
                         self.goals = found
-                    self._tell("goals", fit, before)
+                    self._tell("goals", fit, before, 8)
             return self._put_together(out, window, self.world, self._mission_parts())
         page = self.buttons(window)
         if page is not None:
@@ -208,11 +211,23 @@ class Layout:
             log.save_frame(self.window, "screen_" + name, ext="jpg", keep=2)
 
     # -- measuring -----------------------------------------------------------------
-    def _due(self, what, there):
+    def _due(self, what, there, fight):
         """Time to measure? It takes up to half a second, so only until it worked: at most 3 times while the thing is
-        there, now and then and less and less often while nothing is seen."""
-        now, (at, wait, tries) = time.monotonic(), self._looked.get(what, (-99.0, 0.0, 0))
-        if what in self.found or now - at < wait or there and tries >= 3:
+        there, now and then and less and less often while nothing is seen. Found once is not enough: while a mission loads,
+        the bars still slide to their place (2026-12-23: measured 15 pixels off, no bar could be read for 15 minutes). So
+        a second look has to agree, and what is gone for 5 seconds in a mission is looked for again."""
+        now = time.monotonic()
+        if there:
+            self._there[what] = now
+        elif what in self.found:
+            if not fight or now - self._there.get(what, now) < 5:
+                return False
+            del self.found[what]
+            self._agreed.discard(what)
+            self._looked[what] = -99.0, 1.0, 0
+            self._looks[what] = 0
+        at, wait, tries = self._looked.get(what, (-99.0, 0.0, 0))
+        if what in self._agreed or now - at < wait or there and tries >= 3:
             return False
         self._looked[what] = now, 3.0 if there else min(20.0, 2 * max(wait, .5)), tries + there
         return True
@@ -222,13 +237,20 @@ class Layout:
         mark, corner = _gold_marks()[what]
         return _match(gold(window), mark, corner, getattr(self, what), self.world.m)
 
-    def _tell(self, what, fit, before):
-        now = getattr(self, what)
+    def _tell(self, what, fit, before, near):
+        """It was found. near = as many pixels (16:9) may lie between two looks at the same place."""
+        now, again = getattr(self, what), what in self.found
         (x, y), (u, v) = (m.point(*_gold_marks()[what][1]) for m in (now, before))
-        self.found[what] = fit
+        self.found[what], self._there[what] = fit, time.monotonic()
+        self._looks[what] = looks = self._looks.get(what, 0) + 1
+        if again and max(abs(x - u), abs(y - v)) <= near * now.m or looks >= 6:
+            self._agreed.add(what)
+            return
+        self._looked[what] = time.monotonic(), 1.5, 0
         if self.note:
-            self.note("%s on this screen: %.1f %% of the size on 16:9, %+.0f %+.0f pixels from where they were expected (fits %.2f)"
-                      % ("bars" if what == "bars" else "objectives", 100 * now.m / self.world.m, x - u, y - v, fit))
+            self.note("%s on this screen: %.1f %% of the size on 16:9, %+.0f %+.0f pixels from where they were %s (fits %.2f)"
+                      % ("bars" if what == "bars" else "objectives", 100 * now.m / self.world.m, x - u, y - v,
+                         "a moment ago" if again else "expected", fit))
 
     def buttons(self, window):
         """Where the panel is, by its row of gold buttons, or None."""
