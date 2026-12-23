@@ -1,1 +1,1 @@
-The fight works like last night again: no more flips without checking the distance to the spear, and the range moves along with its skill.
+Faster backflip: it flips the moment the distance to the spear is under 30, and skills are skipped when there are not enough spears for them.

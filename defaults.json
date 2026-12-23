@@ -120,6 +120,8 @@
     "spear_skills": [
       "3"
     ],
+    "skill_spears": {"3": 3, "5": 4},
+    "skill_spears_comment": "How many thunder spears these skills use. With fewer left they do nothing, so they are skipped.",
     "spear_skills_comment": "Slots that throw thunder spears: after them it grapples in until the spears pop.",
     "combo_ranges": [],
     "skill_ranges": {},
@@ -581,9 +583,9 @@
     "skill_flip_height": 165,
     "skill_flip_height_comment": "Outskirts: a spear that lands while we are this close pops at once, without any left number. The same for the spears of a skill.",
     "use_after_flip": 0.3,
-    "near_seconds": 0.35,
+    "near_seconds": 0.25,
     "after_pop_seconds": 1.35,
-    "after_pop_comment": "Outskirts: a spear explodes about 1.4 s after its number is gone, and until then neither M1 nor a skill goes off. near_seconds = under spear_near it waits this long at most for the number to be gone before the backflip.",
+    "after_pop_comment": "Outskirts: a spear explodes about 1.4 s after its number is gone, and until then neither M1 nor a skill goes off. near_seconds = only when we hang around under spear_near without getting closer: the backflip comes after that long all the same.",
     "max_idle_flips": 2,
     "max_empty_uses": 6,
     "max_empty_comment": "Outskirts: after this many spears and skills in a row with no titan below and no damage it makes one boost ahead and looks down again.",

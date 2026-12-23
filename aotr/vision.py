@@ -90,6 +90,12 @@ def ammo_fraction(frame, cfg):
     return min(1.0, share / cfg["combat"].get("ammo_full_share", 0.145))
 
 
+def spears_left(frame, cfg):
+    """How many spears are left, 8 = eight or more: there are always 8 icons, however many we can carry."""
+    share = ammo_fraction(frame, cfg)
+    return 8 if share is None else int(8 * share + .45)
+
+
 # --- skills ---------------------------------------------------------------
 def skill_ready(frame, cfg, slot):
     """True when skill slot (1-5) is off cooldown. On cooldown the whole slot goes black (background 4-5

@@ -63,7 +63,7 @@ class Combat:
         self._ground_since = None   # since when they do
         self._rising = None         # (until when, degrees up): boosting up out of the fight, the camera has to stay up
         self._beat = None           # open map: what we just used and wait for: {key, at, quiet, popped}
-        self._spear = Spear(self.c.get("spear_near", 30), self.c.get("near_seconds", .35))  # our own spear: the left number at the crosshair
+        self._spear = Spear(self.c.get("spear_near", 30), self.c.get("near_seconds", .25))  # our own spear: the left number at the crosshair
         self._idle = 0              # backflips in a row without a spear or a skill in between
         self._rate = 30.0           # pictures a second while following the numbers
         self._empty = 0             # spears and skills in a row with no titan below us and no damage
@@ -479,7 +479,7 @@ class Combat:
     def _follow_numbers(self, frame, now):
         """Looking down on open maps: both numbers followed over many pictures (numbers.py). A distance only counts when
         it is certain, everything else is thrown away. The spear number says how high we are, too."""
-        both = self._spear.look(frame, now)
+        both = self._spear.look(frame, now, self._up.v if self._up.h is not None else 0.0)
         ground = both.ground
         said = []
         if self._spear.known is not None and self._spear.known[0] == now:
@@ -1396,6 +1396,10 @@ class Combat:
             return self._flip_up("about to land")
         if now - self._flipped_at < self.c.get("use_after_flip", .3):
             return self._wait()
+        if self._spear.asked and self._spear.both.missing:  # it popped during the backflip
+            if not self._spear.gone(now):
+                return self._wait()
+            self._spear.forget()
         if self._spear.there(now):
             # a spear still sticks there: nothing else goes off before it pops, so go and get it
             self._beat = self._new_beat("spear", now, frame)
@@ -1406,9 +1410,6 @@ class Combat:
         if self._shift_due:  # the bar is full: use nothing else, stay above them and press shift until it starts
             self._let_go_hooks()
             return self._stay_low(now)
-        if self._spear.asked and self._spear.gone(now):  # it only popped after the backflip
-            self._exploding(self._spear.both.gone_since)
-            self._spear.forget()
         if now < self._quiet_until:
             self._let_go_hooks()
             return self._wait()
@@ -1429,7 +1430,8 @@ class Combat:
         if self._skill_range(key) == "close":  # grapple all the way down to them first
             if not self._close_enough(now, key):
                 self._pull()
-                if not self._watch_numbers(lambda now: self._close_enough(now, key)):
+                soon = self._up.h is not None and self._up.v < 0 and self._up.at(.4) < 230
+                if not self._watch_numbers(lambda now: self._close_enough(now, key), .4 if soon else .1):
                     return "pull"
                 if key not in self.k.get("close_skills", []) and self._landing():
                     return self._flip_up("about to land")  # too low already to float there for 4 s
@@ -1447,7 +1449,8 @@ class Combat:
 
     def _wait(self):
         """Nothing to do for a moment, but keep following the numbers."""
-        self._watch_numbers(lambda now: self._landing() or None, .06)
+        if self._watch_numbers(lambda now: self._landing() or None, .06) and self._beat is None:
+            return self._flip_up("about to land")
         self.safety.sleep(0.005)
         return "hover"
 
@@ -1668,7 +1671,8 @@ class Combat:
                 and not self._spear.there(now):
             b["popped"] = since
             self._spear.away = False
-        if now - b["pic_at"] > .5:  # to check afterwards how the numbers looked
+        close = self._spear.there(now) and (self._spear.time_left() or 9) < .5
+        if now - b["pic_at"] > .5 and not close:  # to check afterwards how the numbers looked
             b["pic_at"] = now
             log.save_frame(frame, "pull_%s" % key, ext="jpg", keep=60)
         why = self._beat_over(now)
@@ -1684,7 +1688,7 @@ class Combat:
         if why is None:
             if since > self.c.get("pull_after", {}).get(key, .1) and self._time_to_pull(b, now):
                 self._pull()
-            why = self._watch_numbers(self._beat_over, .2)
+            why = self._watch_numbers(self._beat_over, self._keep_looking(b))
         if why is None:
             return "pull"
         path = self._spear.path[-400:]
@@ -1695,7 +1699,7 @@ class Combat:
             self._spear.clear()
             return None
         self._let_go_hooks()
-        if not self._gas_ok and not vision.boost_ready(frame):
+        if not self._gas_again():
             return self._wait()
         did = self._flip_up(why)
         if did != "hover":
@@ -1703,12 +1707,34 @@ class Combat:
             self._beat = None
             if not why.startswith("about"):  # a good one, that is how it should be
                 self._idle = 0
-                if "popped" in why:
-                    self._exploding(self._spear.both.gone_since)
+                # it pops during the backflip at the latest, and nothing else goes off before it has exploded
+                self._exploding(self._spear.both.gone_since if "popped" in why else self._flipped_at)
                 self._spear.done(time.monotonic())
-            elif key in ("m1", "spear", "3") and b["off"] and not self._spear.there(now):
-                self._exploding(max(now, b["lands"]))  # we are close, so it pops as soon as it lands
+            elif key in ("m1", "spear", "3") and (b["off"] or since > .5):
+                if self._spear.known is not None and self._spear.n < 2 * self._spear.near:
+                    self._exploding(self._flipped_at)
+                    self._spear.done(time.monotonic())
+                elif not self._spear.there(now):
+                    self._exploding(max(self._flipped_at, b["lands"]))  # we are close, so it pops as soon as it lands
         return did
+
+    def _keep_looking(self, b):
+        """For how many seconds to look only at the numbers now. Reading a whole picture takes a tenth of a second, and we
+        fall 40 in that time: so never in the last half second before the backflip."""
+        now = time.monotonic()
+        left = self._spear.time_left() if self._spear.there(now) else None
+        if left is not None and left < .5:
+            return left + .3
+        if self._up.h is not None and self._up.h < 300 and 0 < b["lands"] - now < .4:
+            return .5
+        return .2
+
+    def _gas_again(self):
+        """Is the gas ready for a backflip? If the last whole picture said no, look again right now."""
+        if not self._gas_ok:
+            frame = self.inp.capture.grab()
+            self._gas_ok = frame is not None and vision.boost_ready(frame) and vision.gas_left(frame) > .01
+        return self._gas_ok
 
     def _beat_over(self, now):
         """Why it is time for the backflip after the last spear or skill, or None. Starts with "-" when the wait is over
@@ -1717,9 +1743,10 @@ class Combat:
         key = b["key"]
         if self._hits_here(key):
             return "after skill %s" % key if since > self.c.get("flip_after", {}).get(key, 1.2) else None
-        early = since < self.c.get("flip_after", {}).get(key, .2) or not b["off"]
+        early = since < self.c.get("flip_after", {}).get(key, .2)
         high = self._up.at(0) if self._confirmed(now) else None
-        why = None if early else self._spear.over(now)
+        why = None if early else self._spear.over(now)  # its number is proof enough, don't wait for the counter
+        early = early or not b["off"]
         if why and high is not None and high > 300:
             why = None  # the white number says that we are far up, so the other one was no spear
         if why or self._landing():
@@ -1728,7 +1755,7 @@ class Combat:
             return None
         if self._spear.there(now):
             return None  # the left number is there: that is the one that counts
-        if self._spear.gone(now) and now - self._spear.both.gone_since > .6:
+        if self._spear.known is not None and self._spear.gone(now) and now - self._spear.both.gone_since > .6:
             return "-the number is gone, but it was still far"
         near = high is not None and high < self.c.get("skill_flip_height", 165)
         if b["popped"] and near:
@@ -2089,13 +2116,20 @@ class Combat:
         combo, p = self.k.get(which) or [], self._pressed
         if p and p["which"] == which and .3 < time.monotonic() - p["time"] < 5 and \
                 p["tries"] < (20 if which == "titan_skills" else 5) and \
-                p["at"] < len(combo) and combo[p["at"]] == p["key"] and vision.skill_ready(frame, self.cfg, int(p["key"])):
+                p["at"] < len(combo) and combo[p["at"]] == p["key"] and vision.skill_ready(frame, self.cfg, int(p["key"])) and \
+                self._enough_spears(frame, which, p["key"]):
             return p["at"], p["key"]  # still ready after we pressed it: it did not go off, so once more
         for i in range(len(combo)):
             at = (self._combo_at[which] + i) % len(combo)
-            if vision.skill_ready(frame, self.cfg, int(combo[at])):
+            if vision.skill_ready(frame, self.cfg, int(combo[at])) and self._enough_spears(frame, which, combo[at]):
                 return at, combo[at]
         return None
+
+    def _enough_spears(self, frame, which, key):
+        """A skill that throws thunder spears does nothing when there are too few left, although its slot looks ready
+        (2026-12-23 00:06: skill 5 pressed five times with 1 to 3 left, and it fell without a backflip)."""
+        needs = self.k.get("skill_spears", {"3": 3, "5": 4}).get(key, 0) if which == "combat_skills" else 0
+        return not needs or vision.spears_left(frame, self.cfg) >= needs
 
     def _next_close(self, frame):
         """The next slot of the gear combo if it is one that only works from close by (keys.close_skills)."""
