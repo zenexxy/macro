@@ -98,7 +98,7 @@ class WindowCapture:
         shot = cv2.cvtColor(np.asarray(shot), cv2.COLOR_BGRA2BGR)   # 10 times as fast as cutting it out with numpy
         return self.layout.picture(shot, self.fight)
 
-    def grab_middle(self, width=240, height=160):
+    def grab_middle(self, width=240, height=176):
         """Only the middle of the window (crosshair and its numbers), which is many times faster than all of it.
         Uses the window position of the last grab(). width and height are for a screen HIGH lines high."""
         if self.hwnd is None or not self.rect or self.rect[3] < 200:
@@ -109,7 +109,7 @@ class WindowCapture:
         shot = self._sct.grab({"left": x + w // 2 - width // 2, "top": y + h // 2 - height // 2,
                                "width": width, "height": height})
         piece = cv2.cvtColor(np.asarray(shot), cv2.COLOR_BGRA2BGR)
-        return piece if h == HIGH else cv2.resize(piece, size, interpolation=cv2.INTER_LINEAR if h < HIGH else cv2.INTER_AREA)
+        return piece if h == HIGH else cv2.resize(piece, size, interpolation=cv2.INTER_LINEAR if h < 1.3 * HIGH else cv2.INTER_AREA)
 
     def to_screen(self, fx, fy):
         """A place in the last picture (share of its width and height) -> absolute screen pixel (for clicks)."""

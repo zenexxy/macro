@@ -1,1 +1,1 @@
-New on Outskirts: out of thunder spears, it flies back to the start, refills there and goes on fighting.
+Fixed the endless backflips: it now finds the distance numbers at the crosshair by itself on every screen, also in full screen.

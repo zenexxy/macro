@@ -151,6 +151,7 @@ class Combat:
         self._trip_since = None     # flying: since when, and how big the target was then
         self._trip_size = 0.0
         self.refill = Refill(self)  # out of spears: back to the start for new ones
+        vision._short_bank()        # takes a moment, so not in the middle of the fight
 
     # -- reading ---------------------------------------------------------------
     def update_phase(self, frame):

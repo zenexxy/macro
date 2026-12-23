@@ -123,16 +123,32 @@ def _numbers():
 
 
 class NumberSize:
-    """How big the game draws the numbers at the crosshair, compared to how they are saved (1 = the same). On another
-    screen or with another display scaling in Windows they can be bigger or smaller, so it finds out by itself: until
-    it is sure it also tries other sizes, a few with every picture. A number read at a wrong size fits .59 at the most
-    (121 pictures, 27 wrong sizes), at the right one mostly .6 to .9."""
-    TRY = [.6 * 1.05 ** i for i in range(34)]    # .6 to 3
-    REACH, SURE, VOTES = 52, .62, 4
+    """How big the game draws the numbers at the crosshair and where, compared to how they are saved (size 1, `aside`
+    pixels beside the crosshair and `below` it). Both differ from screen to screen, so it finds out by itself.
 
-    def __init__(self):
+    The place: measured on 2026-12-22 (beside / below, in a picture 1440 lines high) 18 / 30 in the morning at 2560x1440,
+    19 / 32 in the evening at 2538x1428 and at 2538x1383, 16 / 31 to 32 at 2560x1600. Two pixels are enough to lose the
+    first digit: 682 was read as 182, so the macro thought that it was about to land and did one backflip after the other
+    (23:17). So over several pictures it adds up how well any number fits at each place around the expected one. What lies
+    behind the numbers changes, only they stay: 8 pictures were always enough (tried on 80 real ones of those 4 windows).
+
+    The size: until it is sure it also tries other sizes, a few with every picture. A number read at a wrong size fits .59
+    at the most (121 pictures, 27 wrong sizes), at the right one mostly .6 to .9."""
+    TRY = [.6 * 1.05 ** i for i in range(34)]    # .6 to 3
+    REACH, SURE, VOTES = 56, .62, 4
+    ASIDE, BELOW = 18, 30       # on 16:9
+    AROUND = 6                  # pixels: how far from the expected place to look
+
+    def __init__(self, shape=16 / 9):
         self.size, self.sure = 1.0, False
+        narrow = max(0.0, min(2.0, (16 / 9 - shape) / (16 / 9 - 1.6)))      # 0 = 16:9, 1 = 16:10
+        self.expected = self.aside, self.below = round(self.ASIDE - 2 * narrow), round(self.BELOW + 2 * narrow)
+        self.placed = False         # the place is measured
         self._votes, self._next = [], 0
+        self._forget()
+
+    def _forget(self):
+        self._sum, self._count, self._last = 0.0, 0, None
 
     def piece(self, frame, size):
         """The middle of the picture, with the numbers as big as the saved ones."""
@@ -144,26 +160,67 @@ class NumberSize:
         return part if r == self.REACH else cv2.resize(part, (n, n), interpolation=cv2.INTER_AREA if size > 1 else cv2.INTER_LINEAR)
 
     def _fit(self, frame, size):
+        """How well a number fits at this size, wherever around the expected place it is."""
         part = self.piece(frame, size)
-        return 0.0 if part is None else _best_number(part)[1]
+        if part is None:
+            return 0.0
+        here = _best_number(part, place=(self.aside, self.below))[1]
+        if self.placed or here >= self.SURE:
+            return here
+        fits = _number_places(part, *self.expected, self.AROUND)
+        return here if fits is None else max(here, float(fits.max()))
 
     def middle(self, frame):
         if not self.sure:
             now = [1.0, self.size] + [self.TRY[(self._next + i) % len(self.TRY)] for i in range(3)]
             self._next += 3
+            if self.placed and self._next > 600:    # 200 pictures without one that is clear enough: it is about right
+                self.sure = True
             fit, size = max((self._fit(frame, s), s) for s in dict.fromkeys(now))
             if fit >= self.SURE:
                 near = [size * (1 + .02 * i) for i in range(-5, 6)] + [1.0]
                 fits = {s: self._fit(frame, s) for s in near}
                 top = max(fits.values())
-                self._vote(1.0 if fits[1.0] > top - .05 else float(np.mean([s for s in near if fits[s] > top - .04])))
-        return self.piece(frame, self.size)
+                good = [1.0] if fits[1.0] > top - .05 else [s for s in near if fits[s] > top - .04]
+                self._vote(float(np.mean(good)))
+        part = self.piece(frame, self.size)
+        if not self.placed and part is not None:
+            self._place(part)
+        return part
 
     def _vote(self, size):
         self._votes = (self._votes + [size])[-self.VOTES:]
-        middle = float(np.median(self._votes))
+        middle, before = float(np.median(self._votes)), self.size
         self.size = 1.0 if abs(middle - 1) < .02 else middle
         self.sure = len(self._votes) == self.VOTES and max(self._votes) / min(self._votes) < 1.08
+        if not .97 < self.size / before < 1.03:
+            self.placed = False
+            self._forget()
+
+    def _place(self, part):
+        """One picture more to find the place with."""
+        look = cv2.resize(part[..., 1], (26, 26), interpolation=cv2.INTER_AREA).astype(np.int16)
+        if self._last is not None and np.abs(look - self._last).mean() < 2:
+            return          # the same picture again says nothing new
+        fits = _number_places(part, *self.expected, self.AROUND)
+        if fits is None or fits.max() < .34:
+            return
+        self._last, self._sum, self._count = look, self._sum + fits, self._count + 1
+        if self._count < 8:
+            return
+        mean, r = self._sum / self._count, self.AROUND
+        y, x = divmod(int(mean.argmax()), mean.shape[1])
+        rest = mean.copy()
+        rest[max(0, y - 2):y + 3, max(0, x - 2):x + 3] = 0
+        if mean[y, x] - rest.max() < .04:
+            if self._count >= 60:       # nothing clear, e.g. another size: start again
+                self._forget()
+            return
+        near = [(abs(v - r) + abs(u - r), u, v) for v in range(max(0, y - 1), min(2 * r, y + 1) + 1)
+                for u in range(max(0, x - 1), min(2 * r, x + 1) + 1) if mean[v, u] > mean[y, x] - .01]
+        _, x, y = min(near)             # as good and closer to what we expect
+        self.aside, self.below = self.expected[0] + x - r, self.expected[1] + y - r
+        self.placed = self._count >= 24         # until then it can still change its mind
 
 
 NUMBER_SIZE = NumberSize()
@@ -188,10 +245,40 @@ def crosshair_distance(frame, around=None):
     return (None, 0.0) if frame is None else _best_number(frame, around)
 
 
-def _best_number(frame, around=None):
+_SHORT = None
+
+
+def _short_bank():
+    """The same numbers in short: 160 values each say as much as its 1152 pixels. For trying many places at once."""
+    global _SHORT
+    if _SHORT is None:
+        bank = _numbers()[0]
+        _, axes = np.linalg.eigh(bank.T @ bank)
+        axes = axes[:, -160:].astype(np.float32)
+        _SHORT = axes, (bank @ axes).T
+    return _SHORT
+
+
+def _number_places(part, aside, below, around):
+    """How well any number fits right of the crosshair, for each place up to `around` pixels from (aside, below)."""
+    _, h, w = _numbers()
+    axes, short = _short_bank()
+    y0, x0 = part.shape[0] // 2 + below - h // 2 - around, part.shape[1] // 2 + aside - w // 2 - around
+    roi = part[max(0, y0):y0 + h + 2 * around, max(0, x0):x0 + w + 2 * around, 1]
+    if roi.shape != (h + 2 * around, w + 2 * around):
+        return None
+    hat = np.minimum(cv2.morphologyEx(roi, cv2.MORPH_TOPHAT, np.ones((5, 5), np.uint8)), 45).astype(np.float32)
+    v = np.lib.stride_tricks.sliding_window_view(hat, (h, w)).reshape(-1, h * w)
+    v = v - v.mean(1, keepdims=True)
+    fits = ((v @ axes) @ short).max(1) / (np.linalg.norm(v, axis=1) + 1e-3)
+    return fits.reshape(2 * around + 1, -1)
+
+
+def _best_number(frame, around=None, place=None):
     bank, h, w = _numbers()
     H, W = frame.shape[:2]
-    y0, x0 = H // 2 + 30 - h // 2, W // 2 + 18 - w // 2   # centre of the number: 18 right, 30 below the crosshair
+    aside, below = place or (NUMBER_SIZE.aside, NUMBER_SIZE.below)      # centre of the number, seen from the crosshair
+    y0, x0 = H // 2 + below - h // 2, W // 2 + aside - w // 2
     roi = frame[y0 - 6:y0 + h + 6, x0 - 6:x0 + w + 6, 1]
     if roi.shape != (h + 12, w + 12):
         return None, 0.0
@@ -222,9 +309,9 @@ def crosshair_fits(frame):
         return None, None, False
     bank, h, w = _numbers()
     H, W = frame.shape[:2]
-    y0, x0 = H // 2 + 30 - h // 2 - 6, W // 2 - w // 2 - 6
+    y0, x0 = H // 2 + NUMBER_SIZE.below - h // 2 - 6, W // 2 - w // 2 - 6
     out, far, k = [], False, np.ones((5, 5), np.uint8)
-    for side in (-18, 18):
+    for side in (-NUMBER_SIZE.aside, NUMBER_SIZE.aside):
         roi = frame[y0:y0 + h + 12, x0 + side:x0 + side + w + 12]
         if roi.shape[:2] != (h + 12, w + 12):
             return None, None, False

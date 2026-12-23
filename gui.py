@@ -621,6 +621,7 @@ class App:
                 cfg["combat"]["mouse_units_per_pixel"], cfg["combat"]["mouse_units_per_pixel_y"] = (round(v, 4) for v in r)
                 with open(ROOT / "config.json", "w", encoding="utf-8") as fh:
                     json.dump(cfg, fh, indent=2)
+                (ROOT / "logs" / "camera.json").unlink(missing_ok=True)     # what START remembers: this is newer
                 self.cfg = cfg
                 self.logq.put("\x00Calibrated")
             except RobloxNotInFront:

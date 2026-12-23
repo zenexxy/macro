@@ -4,12 +4,14 @@
 3. how far does the camera turn per mouse unit,
 4. look the way the boosts should go. We spawn at another spot of the platform and turned by up to 35 degrees each
    time, so the mountains around the map tell where we look (compass.py)."""
+import json
 import math
 
 import cv2
 
 from . import calibrate, compass, log
 
+REMEMBER = log.ROOT / "logs" / "camera.json"       # the last camera measurement on this PC
 LOCK_UNITS = 300   # how far the mouse moves for the shift lock test: about 19 degrees
 
 
@@ -19,6 +21,18 @@ class Start:
         self.c = cfg["combat"]
         self.log = log.get()
         self._turned = None         # degrees that LOCK_UNITS turned us
+        self._remember()
+
+    def _remember(self):
+        """Start from what was measured last on this PC. config.json has the value of one PC and one display scaling: on
+        2026-12-22 23:17 the measurement failed, and everything was turned a third too little."""
+        try:
+            with open(REMEMBER) as f:
+                x, y = (float(v) for v in json.load(f))
+        except (OSError, ValueError, TypeError):
+            return
+        if .05 < x < 50 and .85 < y / x < 1.15:
+            self.c["mouse_units_per_pixel"], self.c["mouse_units_per_pixel_y"] = x, y
 
     def prepare(self, fresh):
         """fresh = a new mission has just been loaded, so we stand on the start platform."""
@@ -85,20 +99,29 @@ class Start:
     def _measure(self):
         """Every aim depends on it. The turn of the shift lock test is enough as long as it says about the same as last
         time; else measure carefully."""
-        r, known = self._quick(), self._known()
+        quick, known = self._quick(), self._known()
         apart = lambda a, b: max(max(x / y, y / x) for x, y in zip(a, b))
+        r = quick
         if r is None or apart(r, known) > 1.15:
-            r = self._careful()
-            if r is not None and apart(r, known) > 1.4:
+            r = self._careful() or self._careful()      # the first one can fail, e.g. while the game still loads
+            if r is not None and apart(r, known) > 1.4 and not (quick and apart(r, quick) < 1.15):
                 # moving clouds and titans can fool it (2026-12-22 00:09: 2.3 instead of 0.85). Your mouse speed rarely changes
                 self.log.info("  %.2f / %.2f is far from the last time (%.2f / %.2f): measuring again", *r, *known)
                 again = self._careful()
                 r = again if again is not None and apart(again, r) < 1.15 else None
+            if r is None and quick and apart(quick, known) < 2:
+                r = quick                               # better than an old value
         self.c["mouse_units_per_pixel"], self.c["mouse_units_per_pixel_y"] = r or known
         if r is None:
             self.log.warning("could not measure the camera (is shift lock on?) - using %.3f / %.3f", *known)
-        else:
-            self.log.info("camera measured: %.3f mouse units per pixel left/right, %.3f up/down", *r)
+            return
+        self.log.info("camera measured: %.3f mouse units per pixel left/right, %.3f up/down", *r)
+        try:
+            REMEMBER.parent.mkdir(exist_ok=True)
+            with open(REMEMBER, "w") as f:
+                json.dump([round(float(v), 4) for v in r], f)
+        except OSError:
+            pass
 
     def _quick(self):
         """Left/right from the shift lock test; up/down always has the same proportion to it."""

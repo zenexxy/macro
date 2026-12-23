@@ -466,7 +466,7 @@ class Refill:
         """One R, then the spears come back one after the other. Press again only when nothing happens."""
         f = self.f
         spears = spears or 0.0
-        if spears >= .95:
+        if spears >= .95 or spears > .8 and self.filled > .2 and now - self.pressed > 1.2:     # full can look like .9
             self.log.info("  refilled after %.0f s -> on as at the start", now - self.since)
             return self._again(now)
         if spears > self.filled + .04:

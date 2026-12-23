@@ -142,7 +142,7 @@ class Layout:
             if self.window is not None and self.note:
                 self.note("the Roblox window is %dx%d now" % size)
             self._fix(size)
-            vision.NUMBER_SIZE = vision.NumberSize()    # the numbers at the crosshair can have another size now
+            vision.NUMBER_SIZE = vision.NumberSize(size[0] / size[1])   # the numbers at the crosshair: size and place
         self.window = window
         if self.plain:
             return same_size(window)
