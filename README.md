@@ -23,7 +23,7 @@ It only looks at the screen and presses keys and moves the mouse, the way you wo
 
 - **START** (or **F6** in the game) starts. **STOP** or **F12** stops at once and lets go of every key. It pauses by itself when Roblox is not in front.
 - **Home**: status, runs, time and a short list of what happened.
-- **Macro**: which macro, which skills in which order, from which range each skill is used, and at how much percent it transforms. **Close** goes down until it is right above the titans first (for skills that hit around you), **Medium** comes a bit closer when it is high up, **Long** uses the skill from high up too.
+- **Macro**: which macro, which skills in which order, from which range each skill of the combo is used (Range, right under the skill: 1 is the first skill of the combo, 2 the second, and so on), and at how much percent it transforms. **Close** goes down until it is right above the titans first (for skills that hit around you), **Medium** comes a bit closer when it is high up, **Long** uses the skill from high up too.
 - **Webhook**: paste the link of a Discord webhook, and after every run it sends what you got. Keep that link to yourself: whoever has it can post in your channel.
 - **Settings**: difficulty, after how many runs it stops (0 = never), after how many retries it goes back through the menu, and **updates**.
 

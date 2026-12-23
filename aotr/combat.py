@@ -17,7 +17,7 @@ import math
 import random
 import time
 
-from . import compass, gate, log, vision
+from . import compass, config, gate, log, vision
 from .calibrate import UP_DOWN, focal
 from .height import Height
 from .kills import Kills
@@ -71,6 +71,7 @@ class Combat:
         self._opening = True        # open map: the first thing after the two backflips is one spear
         self._close_at = -99.0      # last press of the close skill (2)
         self._combo_at = {"combat_skills": 0, "titan_skills": 0}  # which slot of each combo comes next
+        self._place = 0             # the place in the gear combo of the skill whose turn it is
         self._pressed = None        # last skill: {which, at, key, time, tries}
         self._try = None            # last boost / flip: (when, for how long the gas bar stays grey after it)
         self._no_effect = 0         # boosts / flips in a row that did nothing
@@ -1479,8 +1480,13 @@ class Combat:
         return self._up.h is not None and self._up.sure(now)
 
     def _skill_range(self, key):
-        """From where a skill is used, chosen in the window: "close", "medium" or "long"."""
-        return self.k.get("skill_range", {}).get(key, "medium") if key != "m1" else "long"
+        """From where a skill is used: chosen in the window for each place in the combo."""
+        if key == "m1":
+            return "long"
+        combo, place = self.k.get("combat_skills") or [], self._place
+        if combo[place:place + 1] != [key] and key in combo:
+            place = combo.index(key)
+        return config.skill_range(self.k, place)
 
     def _reach(self, key):
         """Higher up than this it first grapples in before it uses the spear or this skill."""
@@ -1569,6 +1575,8 @@ class Combat:
     def _what_next(self, frame, spears):
         """'m1' or the next slot of the combo that is ready. None = nothing at all."""
         n = None if self._opening else self._next(frame, "combat_skills")
+        if n:
+            self._place = n[0]
         return n[1] if n else "m1" if spears >= .06 else None
 
     def _new_beat(self, key, now, frame):

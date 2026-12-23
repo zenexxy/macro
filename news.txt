@@ -1,1 +1,1 @@
-Roblox stays full screen on every screen shape, and you can choose the range of each skill.
+Choose the range right under each skill of your combo: close, medium or long.

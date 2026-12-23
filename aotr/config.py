@@ -35,6 +35,15 @@ def remember_macro(cfg):
             chosen[section][key] = cfg[section][key]
 
 
+def skill_range(keys, place):
+    """From where the skill at this place of the thunder spear combo (0 = first) is used: "close", "medium" or "long".
+    Until one is chosen in the window: close for a skill that hits around us, medium for any other."""
+    chosen, combo = keys.get("combo_ranges") or [], keys.get("combat_skills") or []
+    if place < len(chosen) and chosen[place] in ("close", "medium", "long"):
+        return chosen[place]
+    return "close" if place < len(combo) and combo[place] in keys.get("near_skills", []) else "medium"
+
+
 def region_px(frame_shape, frac):
     """[x, y, w, h] fractions -> (x0, y0, x1, y1) pixels inside a frame of shape (H, W, ...)."""
     h, w = frame_shape[:2]

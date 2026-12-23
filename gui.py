@@ -41,7 +41,7 @@ VK_F6 = 0x75
 NO_SLOT, COMBO_LENGTH = "–", 5
 # key in config.json -> its name in the window and the slots to choose from (1 on the gear is the transformation)
 COMBOS = {"combat_skills": ("Skill combo", "2345"), "titan_skills": ("Titan combo", "1234")}
-RANGES = ("Close", "Medium", "Long")    # from where a skill of the thunder spears is used (keys.skill_range)
+RANGES = ("Close", "Medium", "Long")    # from where each skill of the skill combo is used (keys.combo_ranges)
 # What the window tells about a run: (line of the log, what is shown, colour). The log file keeps every detail.
 ACTIVITY = [(re.compile(p), text, level) for p, text, level in (
     (r"started - ", "Started", ""),
@@ -226,25 +226,26 @@ class App:
         comb = ttk.Frame(macro, style="Panel.TFrame", padding=(12, 8))
         comb.pack(fill="x", pady=4)
         self.combo_vars = {}
-        for row, (key, (label, slots)) in enumerate(COMBOS.items()):
+
+        def boxes(row, label, values, chosen):
+            """One row of the panel: a dropdown for each place in the combo."""
             ttk.Label(comb, text=label, style="Panel.TLabel").grid(row=row, column=0, sticky="w", pady=3)
-            self.combo_vars[key] = [tk.StringVar(value=NO_SLOT) for _ in range(COMBO_LENGTH)]
-            for i, var in enumerate(self.combo_vars[key]):
-                box = ttk.Combobox(comb, textvariable=var, state="readonly", width=3, values=[NO_SLOT, *slots])
+            made = []
+            for i in range(COMBO_LENGTH):
+                var = tk.StringVar(value=NO_SLOT)
+                box = ttk.Combobox(comb, textvariable=var, state="readonly", width=7, values=values)
                 box.grid(row=row, column=i + 1, padx=(8 if i == 0 else 3, 0))
-                box.bind("<<ComboboxSelected>>", self.choose_combo)
-        near = ttk.Frame(macro, style="Panel.TFrame", padding=(12, 8))
-        near.pack(fill="x", pady=4)
-        ttk.Label(near, text="Range of each skill", style="Panel.TLabel").grid(row=0, column=0, columnspan=8, sticky="w", pady=(0, 4))
-        self.range_vars = {}
-        for i, slot in enumerate(COMBOS["combat_skills"][1]):
-            ttk.Label(near, text=slot, style="Panel.TLabel").grid(row=1, column=2 * i, padx=(0 if i == 0 else 10, 4))
-            self.range_vars[slot] = tk.StringVar()
-            box = ttk.Combobox(near, textvariable=self.range_vars[slot], state="readonly", width=8, values=RANGES)
-            box.grid(row=1, column=2 * i + 1)
-            box.bind("<<ComboboxSelected>>", self.choose_range)
-        ttk.Label(near, text="Close: right above the titans. Long: from high up.",
-                  style="Muted.TLabel").grid(row=2, column=0, columnspan=8, sticky="w", pady=(6, 0))
+                box.bind("<<ComboboxSelected>>", chosen)
+                made.append((var, box))
+            return made
+
+        for i in range(COMBO_LENGTH):
+            ttk.Label(comb, text=str(i + 1), style="Muted.TLabel").grid(row=0, column=i + 1, padx=(8 if i == 0 else 3, 0))
+        for row, (key, (label, slots)) in zip((1, 3), COMBOS.items()):
+            self.combo_vars[key] = [var for var, _box in boxes(row, label, [NO_SLOT, *slots], self.choose_combo)]
+        self.range_boxes = boxes(2, "Range", RANGES, self.choose_range)
+        ttk.Label(comb, text="Range is for the skill above it. Close: right above the titans. Long: from high up.",
+                  style="Muted.TLabel").grid(row=4, column=0, columnspan=COMBO_LENGTH + 1, sticky="w", pady=(6, 0))
         fight = panel(macro)
         self.shift_var, self.gather_var = tk.IntVar(), tk.BooleanVar()
         number(fight, 0, "Transform at (%)", self.shift_var, 10, 100, 5)
@@ -375,7 +376,9 @@ class App:
             self.say("Combo saved")
 
     def _ranges(self):
-        return {slot: v.get().lower() for slot, v in self.range_vars.items()}
+        """The range of each skill in the combo. "" for one that was just added: it gets the usual one."""
+        return [var.get().lower() if var.get() in RANGES else ""
+                for slot, (var, _box) in zip(self.combo_vars["combat_skills"], self.range_boxes) if slot.get() != NO_SLOT]
 
     def choose_range(self, event):
         """The range of a skill was changed: save it right away, a running macro uses it from now on."""
@@ -401,9 +404,10 @@ class App:
             combo = [str(x) for x in self.cfg["keys"].get(key, [])]
             for i, var in enumerate(boxes):
                 var.set(combo[i] if i < len(combo) else NO_SLOT)
-        for slot, var in self.range_vars.items():
-            name = str(self.cfg["keys"].get("skill_range", {}).get(slot, "medium")).title()
-            var.set(name if name in RANGES else "Medium")
+        for i, (var, box) in enumerate(self.range_boxes):
+            used = i < len(self.cfg["keys"]["combat_skills"])
+            var.set(config.skill_range(self.cfg["keys"], i).title() if used else NO_SLOT)
+            box.configure(state="readonly" if used else "disabled")
         self.gather_box.configure(state="normal" if self.cfg["mission"]["map"] == "OUTSKIRTS" else "disabled")
 
     def save_settings(self, quiet=False):
@@ -426,7 +430,7 @@ class App:
         cfg["combat"]["gather"] = bool(self.gather_var.get())
         for key in COMBOS:
             cfg["keys"][key] = self._combo(key)
-        cfg["keys"]["skill_range"] = self._ranges()
+        cfg["keys"]["combo_ranges"] = self._ranges()
         config.remember_macro(cfg)
         self._write_config(cfg)
         self.cfg = cfg
@@ -437,7 +441,7 @@ class App:
             self.runner.cfg["combat"]["gather"] = bool(self.gather_var.get())
             for key in COMBOS:
                 self.runner.cfg["keys"][key] = self._combo(key)
-            self.runner.cfg["keys"]["skill_range"] = self._ranges()
+            self.runner.cfg["keys"]["combo_ranges"] = self._ranges()
         if not quiet:
             self.say("Settings saved")
         return True

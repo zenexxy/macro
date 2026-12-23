@@ -121,13 +121,8 @@
       "3"
     ],
     "spear_skills_comment": "Slots that throw thunder spears: after them it grapples in until the spears pop.",
-    "skill_range": {
-      "2": "close",
-      "3": "medium",
-      "4": "long",
-      "5": "close"
-    },
-    "skill_range_comment": "From where each slot is used on the thunder spears, set it in the window. close = grapple down to combat.close_skill_height above the titans first, medium and long = combat.range_heights.",
+    "combo_ranges": [],
+    "combo_ranges_comment": "From where each skill of combat_skills is used, in the same order. Set it in the window. close = grapple down to combat.close_skill_height above the titans first, medium and long = combat.range_heights. Empty = close for near_skills, medium for any other.",
     "titan_skills_comment": "Colossal combo, works the same way. Set it in the window.",
     "combat_skills_comment": "Thunder spear combo: these slots one after the other, over and over. One on cooldown is skipped, and it shoots spears in between. Set it in the window.",
     "float_seconds": {
@@ -579,7 +574,7 @@
       "medium": 350,
       "long": 1200
     },
-    "range_heights_comment": "How high above the titans a skill of medium or long range is used at the most (keys.skill_range); higher up it first grapples in.",
+    "range_heights_comment": "How high above the titans a skill of medium or long range is used at the most (keys.combo_ranges); higher up it first grapples in.",
     "spear_near": 30,
     "spear_near_comment": "Outskirts: after a spear or skill it holds the grapple until the left number at the crosshair is under this or gone, then it backflips at once.",
     "skill_flip_height": 165,
