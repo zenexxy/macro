@@ -29,7 +29,6 @@
         "hunt_boost_degrees": 25,
         "hunt_near_boost_degrees": 5,
         "hunt_wait_seconds": 10,
-        "refill": true,
         "hunt_degrees": 12,
         "hunt_turn_degrees": 60
       }
@@ -59,7 +58,6 @@
         "hunt_boost_degrees": 40,
         "hunt_near_boost_degrees": 45,
         "hunt_wait_seconds": 4,
-        "refill": false,
         "hunt_degrees": 25,
         "hunt_turn_degrees": 50
       }
@@ -462,7 +460,6 @@
     "fly_high": 0.06,
     "fly_leg_seconds": 0.9,
     "fly_stuck_seconds": 5,
-    "refill_give_up_seconds": 90,
     "keep_hitting_seconds": 0.8,
     "auto_calibrate": true,
     "compass": "compass_outskirts.png",
@@ -564,7 +561,6 @@
     "boost_comment": "boost_degrees = how far the camera looks up during the boosts, low_boost_degrees = the same when we are low over the ground. boost_hold_seconds = how long it keeps looking up after a boost off the ground in the fight, before it looks down again. gather_flips = double backflips after the last boost.",
     "hover": true,
     "hover_comment": "true = stay above the titans and flip up when low. false = the older way, flying from titan to titan.",
-    "refill_after_seconds": 3,
     "launch_degrees": 35,
     "gather_flips": 2,
     "close_skill_seconds": 1.0,
@@ -610,7 +606,6 @@
     "lowest": 35,
     "blind_seconds": 1.0,
     "lowest_comment": "Outskirts: about to fall lower than this between the titans = backflip, but only when a number we are certain of says so (at most blind_seconds ago).",
-    "refill": true,
     "gather_degrees": [
       35,
       35,

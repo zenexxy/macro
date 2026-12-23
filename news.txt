@@ -1,1 +1,1 @@
-Faster backflip: it flips the moment the distance to the spear is under 30, and skills are skipped when there are not enough spears for them.
+No more flights back for a refill: when the thunder spears are gone it stays with the titans and goes on with the skills that need none.

@@ -5,7 +5,6 @@ map so that the titans follow, fight them in one pile, transform at a full bar, 
 Shiganshina Breach (since 2026-12-22 the same way, compass "gate"): boosts over the wall at the gate, where all titans of
 the first part stand, the same fight until they are dead, cutscene, then on the roof of the headquarters transform at
 once, jump off towards the titans and stomp until all five waves are dead.
-Out of spears on Outskirts: back to the start and refill there (refill.py).
 The older way to fight (hover false), from one titan to the next:
   on the gear:   launch into the sky -> pick one titan and stay on it -> grapple there with W held
                  -> dive at it, fire while the distance number is in range -> backflip away before it can hit
@@ -22,7 +21,6 @@ from .calibrate import UP_DOWN, focal
 from .height import Height
 from .kills import Kills
 from .numbers import BEHIND
-from .refill import Refill
 from .spear import Spear, flight
 
 UP_LIMIT = math.radians(80)  # Roblox stops the camera here, looking up or down
@@ -150,7 +148,6 @@ class Combat:
         self._leg_hook = self.k["left_hook"]
         self._trip_since = None     # flying: since when, and how big the target was then
         self._trip_size = 0.0
-        self.refill = Refill(self)  # out of spears: back to the start for new ones
         vision._short_bank()        # takes a moment, so not in the middle of the fight
 
     # -- reading ---------------------------------------------------------------
@@ -284,7 +281,7 @@ class Combat:
         if vision.washed_out(frame, self.cfg):
             if form == "gear" and self.c.get("hover", False) and self._gathered:
                 self._track_height(time.monotonic())
-                if self.refill.stage is None and self._landing():  # blind, but we know how we fall
+                if self._landing():  # blind, but we know how we fall
                     return self._flip_up("falling too low in the flash")
             self.safety.sleep(0.05)  # flash / explosion: wait for a readable picture
             return "washed_out"
@@ -1372,11 +1369,9 @@ class Combat:
         self._track_height(now)
         if self._want_gather():
             return self._gather_on(frame)
-        if self.refill.stage is not None:
-            return self._rise(now) or self.refill.go(frame, hud["spears"], now)
         if self._gas_gone is not None and now - self._gas_gone > 1 and not self._shift_due:
             return self._on_the_ground(frame, spears, now)
-        did = self._rise(now) or self.refill.go(frame, hud["spears"], now) or self._off_the_ground(now)
+        did = self._rise(now) or self._off_the_ground(now)
         if did:
             return did
         if self._last_ones():
@@ -1912,8 +1907,6 @@ class Combat:
             if self._no_effect < 2:
                 if self._gather and self._gather.get("stage") == "route":
                     return self._boost("the boost did not go off: again")
-                if self.refill.stage == "fly":
-                    return self._boost("  the boost did not go off: again", -math.degrees(self._pitch))
                 if self._rising is not None:
                     return self._boost_up("the boost did not go off: again", self._rising[1])
                 return self._hop("the last one did not go off: again")
