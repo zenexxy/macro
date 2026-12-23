@@ -35,9 +35,8 @@ def _slide(a, b):
     return 2 * dx, 2 * dy, conf
 
 
-def _one_axis(cap, inp, safety, say, vertical, settle, sideways=None):
-    """Mouse units per pixel for one direction, or None. Turns there and back; both must agree.
-    sideways = what it is for left/right: tells how far up and down is not too far."""
+def _one_axis(cap, inp, safety, say, vertical, settle):
+    """Mouse units per pixel for one direction, or None. Turns there and back; both must agree."""
     units, good = 4, []
     for _ in range(7):
         slides = []
@@ -59,9 +58,9 @@ def _one_axis(cap, inp, safety, say, vertical, settle, sideways=None):
             good.append((s1 + s2) / 2)
             if len(good) == 2:
                 break
-        units *= 3  # a bigger turn is measured more exactly
-        if moved > 150 or vertical and units > 300 * sideways:
+        if moved > 150 or vertical and units > 300:
             break   # further up or down the camera hits its limit and would not come back to where it was
+        units *= 3  # a bigger turn is measured more exactly
     if len(good) < 2 or max(good) > 1.25 * min(good):
         return None
     return 1 / good[-1]
@@ -72,5 +71,5 @@ def measure(cap, inp, safety, say=print, settle=0.25):
     x = _one_axis(cap, inp, safety, say, False, settle)
     if x is None:
         return None
-    y = _one_axis(cap, inp, safety, say, True, settle, x)
+    y = _one_axis(cap, inp, safety, say, True, settle)
     return x, y if y is not None and 0.85 < y / x < 1.15 else x * UP_DOWN

@@ -113,26 +113,19 @@ def skill_ready(frame, cfg, slot):
 
 
 # --- the distance number under the crosshair ------------------------------
-_NUMBERS = {}
+_NUMBERS = None
 
 
-def _small_screen():
-    """Under 1300 lines (1920x1080, laptops) the picture was made bigger, so everything small in it is soft."""
-    return SCREEN[0] < .9 * HIGH
-
-
-def _numbers(soft=False):
-    """Every number from 0 to 1299 (and N/A) drawn in the game's font, ready to compare: (bank, height, width).
-    soft = as soft as they look on a small screen."""
-    if soft not in _NUMBERS:
+def _numbers():
+    """Every number from 0 to 1299 (and N/A) drawn in the game's font, ready to compare: (bank, height, width)."""
+    global _NUMBERS
+    if _NUMBERS is None:
         import os
         t = np.load(os.path.join(os.path.dirname(__file__), "crosshair_numbers.npz"))["templates"]
-        if soft:
-            t = np.stack([cv2.GaussianBlur(a.astype(np.float32), (0, 0), .8) for a in t])
         m = t.reshape(len(t), -1).astype(np.float32)
         m -= m.mean(1, keepdims=True)
-        _NUMBERS[soft] = m / np.linalg.norm(m, axis=1, keepdims=True), t.shape[1:]
-    return _NUMBERS[soft][0], *_NUMBERS[soft][1]
+        _NUMBERS = m / np.linalg.norm(m, axis=1, keepdims=True), t.shape[1:]
+    return _NUMBERS[0], *_NUMBERS[1]
 
 
 class NumberSize:
@@ -155,8 +148,7 @@ class NumberSize:
     def __init__(self, shape=16 / 9):
         self.size, self.sure = 1.0, False
         narrow = max(0.0, min(2.0, (16 / 9 - shape) / (16 / 9 - 1.6)))      # 0 = 16:9, 1 = 16:10
-        wide = max(1.0, min(2.0, shape * 9 / 16))                          # the game puts them further aside the wider it is
-        self.expected = self.aside, self.below = round(self.ASIDE * wide - 2 * narrow), round(self.BELOW + 2 * narrow)
+        self.expected = self.aside, self.below = round(self.ASIDE - 2 * narrow), round(self.BELOW + 2 * narrow)
         self.placed = False         # the place is measured
         self._votes, self._next = [], 0
         self._forget()
@@ -325,10 +317,6 @@ def crosshair_fits(frame):
     H, W = frame.shape[:2]
     y0, x0 = H // 2 + NUMBER_SIZE.below - h // 2 - 6, W // 2 - w // 2 - 6
     out, far, k = [], False, np.ones((5, 5), np.uint8)
-    # the coloured one on small screens: its colour is a third as strong there and its lines are soft (drawn numbers,
-    # 1920x1080: read in 35 % of the pictures instead of 19 %)
-    soft = _small_screen()
-    coloured, floor, least = (_numbers(True)[0], 12, .32) if soft else (bank, 40, .36)
     for side in (-NUMBER_SIZE.aside, NUMBER_SIZE.aside):
         roi = frame[y0:y0 + h + 12, x0 + side:x0 + side + w + 12]
         if roi.shape[:2] != (h + 12, w + 12):
@@ -336,8 +324,8 @@ def crosshair_fits(frame):
         b, g, r = cv2.split(roi)
         if side < 0:   # the only thing there that has more green or red than blue
             hat = np.minimum(cv2.morphologyEx(cv2.subtract(cv2.max(g, r), b), cv2.MORPH_TOPHAT, k), 60).astype(np.float32)
-            fit = (coloured @ _looks(hat, h, w, floor)).max(1)
-            if fit.max() < least:
+            fit = (bank @ _looks(hat, h, w, 40)).max(1)
+            if fit.max() < .36:
                 out.append(None)
                 continue
             text = hat > .6 * hat[6:-6, 6:-6].max()
@@ -479,7 +467,7 @@ def find_titans_highlight(frame, cfg, around=None):
         body[sl] = cv2.dilate(dark, np.ones((5, 5), np.uint8))
     # On a smaller screen the thin line is fainter. (Checked with 55 pictures made smaller: at 1080 lines this finds 30 of
     # 37 titans instead of 26, at 768 lines 21 instead of 8, and nothing that is not a titan.)
-    faint = _small_screen()
+    faint = SCREEN[0] < .9 * HIGH
     levels, min_outline = c.get("highlight_levels", [.13, .24]), c.get("min_outline", .85) - .1 * faint
     found = []
     for t in levels:

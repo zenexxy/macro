@@ -1,1 +1,1 @@
-Starts straight on slower PCs too, and reads the distance to your spear much better on 1920x1080 and smaller screens.
+The start and the reading of the numbers are back to how they were in 1.1.10.

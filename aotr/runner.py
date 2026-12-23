@@ -4,7 +4,7 @@ After ``max_consecutive_failures`` in a row the macro stops safely instead of gu
 import threading
 import time
 
-from . import capture, log, rejoin, retries, rewards, update, vision
+from . import capture, log, rejoin, retries, rewards, vision
 from .combat import Combat
 from .inputs import RobloxNotInFront
 from .menu import Menu
@@ -55,7 +55,6 @@ class Runner:
     # ---------------------------------------------------------------------------
     def run(self):
         self.log.info("started - F12 stops everything")
-        self.log.info("version %s", update.installed())
         log.PICTURES[0] = self.cfg["safety"].get("save_debug_frames", True)
         try:
             while not self._enough():
