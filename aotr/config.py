@@ -12,7 +12,13 @@ def load(path=None):
     if p == CONFIG and not p.exists():
         shutil.copyfile(DEFAULTS, CONFIG)
     with open(p, encoding="utf-8") as fh:
-        return json.load(fh)
+        cfg = json.load(fh)
+    keys = cfg.get("keys", {})
+    if keys.get("combo_ranges") and not keys.get("skill_ranges"):
+        # saved before 1.1.7: the ranges stayed where they were when the order of the skills was changed, so skill 2 was used
+        # from 346 high and skill 3 right above the ground (2026-12-22 23:47). Start with the usual ones again.
+        keys["combo_ranges"] = []
+    return cfg
 
 
 def macros(cfg):
@@ -35,13 +41,22 @@ def remember_macro(cfg):
             chosen[section][key] = cfg[section][key]
 
 
+RANGES = "close", "medium", "long"
+
+
 def skill_range(keys, place):
     """From where the skill at this place of the thunder spear combo (0 = first) is used: "close", "medium" or "long".
     Until one is chosen in the window: close for a skill that hits around us, medium for any other."""
     chosen, combo = keys.get("combo_ranges") or [], keys.get("combat_skills") or []
-    if place < len(chosen) and chosen[place] in ("close", "medium", "long"):
+    if place < len(chosen) and chosen[place] in RANGES:
         return chosen[place]
-    return "close" if place < len(combo) and combo[place] in keys.get("near_skills", []) else "medium"
+    return usual_range(keys, combo[place]) if place < len(combo) else "medium"
+
+
+def usual_range(keys, slot):
+    """The range that was last chosen for this skill, else close for a skill that hits around us and medium for any other."""
+    mine = (keys.get("skill_ranges") or {}).get(slot)
+    return mine if mine in RANGES else "close" if slot in keys.get("near_skills", []) else "medium"
 
 
 def region_px(frame_shape, frac):

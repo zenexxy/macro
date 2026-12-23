@@ -1,1 +1,1 @@
-Fixed the endless backflips: it now finds the distance numbers at the crosshair by itself on every screen, also in full screen.
+The fight works like last night again: no more flips without checking the distance to the spear, and the range moves along with its skill.

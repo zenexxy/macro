@@ -784,7 +784,8 @@ class Combat:
             self._shifting, self._shift_started = self.shift_pressed_at if pressed else now, True
             self._beat = None
             return self._wait_for_titan(frame)
-        self._shift_due = now >= self._shift_rest
+        # At 88.3 % the game did not take it for 27 s (2026-12-22 23:45): below that keep fighting while pressing it
+        self._shift_due = now >= self._shift_rest and bar >= min(1.0, self.c["shift_at_fraction"]) - .012
         if now - self.shift_pressed_at >= self.c.get("shift_every_seconds", .3):
             self._shift_presses += 1
             if self._shift_presses == 1:
@@ -1426,9 +1427,9 @@ class Combat:
             self._let_go_hooks()
             return self._wait()
         if self._skill_range(key) == "close":  # grapple all the way down to them first
-            if not self._close_enough(now):
+            if not self._close_enough(now, key):
                 self._pull()
-                if not self._watch_numbers(self._close_enough):
+                if not self._watch_numbers(lambda now: self._close_enough(now, key)):
                     return "pull"
                 if key not in self.k.get("close_skills", []) and self._landing():
                     return self._flip_up("about to land")  # too low already to float there for 4 s
@@ -1482,13 +1483,17 @@ class Combat:
     def _hits_here(self, key):
         """A skill that hits what is around us, so backflip right after it. The others throw spears, those have to be
         grappled to until they pop."""
-        return key != "m1" and key not in self.k.get("spear_skills", ["3"]) and \
+        # Only skills: "spear" (one of ours that still sticks somewhere) once counted as a close skill, too, so it did not
+        # grapple to it and flipped after 1.2 s without looking at the number (1.1.3 to 1.1.6).
+        return key in (self.k.get("combat_skills") or []) and key not in self.k.get("spear_skills", ["3"]) and \
             (key in self.k.get("near_skills", []) or self._skill_range(key) == "close")
 
-    def _close_enough(self, now):
-        """Near enough to the titans for a skill of close range by the time the key arrives?"""
+    def _close_enough(self, now, key=None):
+        """Near enough to the titans for a skill of close range by the time the key arrives? One that throws spears needs
+        room: they pop 173 away from us, and from 155 high it was on the ground right after them."""
         low = self._up.at(.1)
-        return self._confirmed(now) and low <= self.c.get("close_skill_height", 125) or self._landing()
+        near = 230 if key in self.k.get("spear_skills", ["3"]) else self.c.get("close_skill_height", 125)
+        return self._confirmed(now) and low <= near or self._landing()
 
     def _landing(self):
         """Really about to land between the titans? Only from numbers we are certain of: just read, or read a moment

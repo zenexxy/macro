@@ -371,6 +371,10 @@ class App:
     def choose_combo(self, event):
         """A slot of a combo was changed: save it right away, a running macro uses it from now on."""
         event.widget.selection_clear()
+        for slot, (var, _box) in zip(self.combo_vars["combat_skills"], self.range_boxes):
+            if str(event.widget.cget("textvariable")) == str(slot):
+                # the range belongs to the skill, so it moves with it to the new place
+                var.set(NO_SLOT if slot.get() == NO_SLOT else config.usual_range(self.cfg["keys"], slot.get()).title())
         if self.save_settings(quiet=True):
             self._load_settings()  # closes gaps
             self.say("Combo saved")
@@ -379,6 +383,12 @@ class App:
         """The range of each skill in the combo. "" for one that was just added: it gets the usual one."""
         return [var.get().lower() if var.get() in RANGES else ""
                 for slot, (var, _box) in zip(self.combo_vars["combat_skills"], self.range_boxes) if slot.get() != NO_SLOT]
+
+    def _keep_ranges(self, keys):
+        """Into the settings: the range at each place, and for each skill the one chosen last."""
+        keys["combo_ranges"] = self._ranges()
+        keys["skill_ranges"] = {**(keys.get("skill_ranges") or {}),
+                                **{slot: chosen for slot, chosen in zip(keys["combat_skills"], keys["combo_ranges"]) if chosen}}
 
     def choose_range(self, event):
         """The range of a skill was changed: save it right away, a running macro uses it from now on."""
@@ -430,7 +440,7 @@ class App:
         cfg["combat"]["gather"] = bool(self.gather_var.get())
         for key in COMBOS:
             cfg["keys"][key] = self._combo(key)
-        cfg["keys"]["combo_ranges"] = self._ranges()
+        self._keep_ranges(cfg["keys"])
         config.remember_macro(cfg)
         self._write_config(cfg)
         self.cfg = cfg
@@ -441,7 +451,7 @@ class App:
             self.runner.cfg["combat"]["gather"] = bool(self.gather_var.get())
             for key in COMBOS:
                 self.runner.cfg["keys"][key] = self._combo(key)
-            self.runner.cfg["keys"]["combo_ranges"] = self._ranges()
+            self._keep_ranges(self.runner.cfg["keys"])
         if not quiet:
             self.say("Settings saved")
         return True

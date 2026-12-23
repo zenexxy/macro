@@ -122,6 +122,7 @@
     ],
     "spear_skills_comment": "Slots that throw thunder spears: after them it grapples in until the spears pop.",
     "combo_ranges": [],
+    "skill_ranges": {},
     "combo_ranges_comment": "From where each skill of combat_skills is used, in the same order. Set it in the window. close = grapple down to combat.close_skill_height above the titans first, medium and long = combat.range_heights. Empty = close for near_skills, medium for any other.",
     "titan_skills_comment": "Colossal combo, works the same way. Set it in the window.",
     "combat_skills_comment": "Thunder spear combo: these slots one after the other, over and over. One on cooldown is skipped, and it shoots spears in between. Set it in the window.",

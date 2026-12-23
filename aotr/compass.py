@@ -53,6 +53,9 @@ def unroll(frame, up=0, fov=FOV, ppd=PPD):
     if len(seen) and (seen[0] > 2 or seen[-1] < W - 3):
         edge = math.ceil(8 * H / 1440)
         use[:, :seen[0] + edge] = use[:, seen[-1] + 1 - edge:] = 0
+        # Roblox's own performance bar is lower there, and the objectives are pasted in a bigger box (layout.py)
+        use[:int(.1 * H)] = 0
+        use[int(.13 * H):int(.36 * H), int(.79 * W):] = 0
     grey = cv2.remap(grey, x, y, cv2.INTER_LINEAR).astype(np.float32)
     mask = cv2.remap(use, x, y, cv2.INTER_NEAREST).astype(np.float32)
     # how much brighter than its surroundings, compared to how much the surroundings vary: the same in fog and in sun
