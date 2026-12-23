@@ -615,18 +615,18 @@ class App:
         self.say("Calibrating: be in a mission, stand still")
 
         def job():
-            from aotr.calibrate import measure
             from aotr.inputs import Input, RobloxNotInFront
             from aotr.safety import EmergencyStop, Safety
+            from aotr.start import Start
             safety = Safety(self.cfg["safety"]["stop_key"])
             try:
                 time.sleep(2)
                 cap = capture.WindowCapture()
                 cap.refresh()
                 inp = Input(safety, cap)
-                r = measure(cap, inp, safety, say=lambda _text: None)
+                r = Start(config.load(), cap, inp, safety).calibrate()
                 if r is None:
-                    self.logq.put("!\x00Calibration failed: is shift lock on?")
+                    self.logq.put("!\x00Calibration failed. Turn shift lock on, look at the sky, try again")
                     return
                 cfg = config.load()
                 cfg["combat"]["mouse_units_per_pixel"], cfg["combat"]["mouse_units_per_pixel_y"] = (round(v, 4) for v in r)

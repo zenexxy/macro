@@ -109,29 +109,51 @@ def turned(before, after):
     return (yaw, pitch) if score > .6 and margin > .1 else None
 
 
+class Panorama:
+    """One saved panorama: (contrast, mask), and the work already done on it (see compare)."""
+
+    def __init__(self, path):
+        image = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_GRAYSCALE)     # imread can't open every Windows path
+        mask = (image > 0).astype(np.float32)
+        size = round(image.shape[1] * FAST / PPD), round(image.shape[0] * FAST / PPD)
+        less = lambda a: cv2.resize(a, size, interpolation=cv2.INTER_AREA)
+        whole = less(mask)
+        self.map = less((image.astype(np.float32) - 128) / 50 * mask) / np.maximum(whole, .01), (whole > .5).astype(np.float32)
+        self.map[0][whole <= .5] = 0
+        self.known = {}
+
+
 class Compass:
-    """The saved panorama of a map. Its middle is the direction in which the boosts should go."""
+    """The saved panoramas of a map. Their middle is the direction in which the boosts should go. The sky does not look the
+    same on every PC, so there can be more than one: compass_x.png, compass_x_2.png, ..."""
 
     def __init__(self, name):
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
-        data = np.fromfile(path, np.uint8) if os.path.exists(path) else None  # imread can't open every Windows path
-        image = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE) if data is not None else None
-        self.map, self._known, self._fov = None, {}, FLYING[0]
-        if image is not None:
-            mask = (image > 0).astype(np.float32)
-            size = round(image.shape[1] * FAST / PPD), round(image.shape[0] * FAST / PPD)
-            less = lambda a: cv2.resize(a, size, interpolation=cv2.INTER_AREA)
-            whole = less(mask)
-            self.map = less((image.astype(np.float32) - 128) / 50 * mask) / np.maximum(whole, .01), (whole > .5).astype(np.float32)
-            self.map[0][whole <= .5] = 0
+        stem, end = os.path.splitext(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))
+        paths = [stem + end] + ["%s_%d%s" % (stem, i, end) for i in range(2, 10)]
+        self.maps, self._fov = [Panorama(p) for p in paths if os.path.exists(p)], FLYING[0]
+        self.best = None        # the last look: (right, down, score, margin), however bad
+
+    def _fit(self, b, up, reach):
+        """How b fits the panoramas, the best of them. That one comes first from then on."""
+        best = None
+        for m in list(self.maps):
+            r = compare(m.map, b, up, reach, SEEN, m.known, FAST)
+            if best is None or r[2] > best[2]:
+                best = r
+                if m is not self.maps[0]:
+                    self.maps.remove(m)
+                    self.maps.insert(0, m)
+            if r[2] > .55 and r[3] > .1:
+                break
+        return best
 
     def look(self, frame, reach=16):
         """(degrees that we look too far right, too far down, score, sure), or None when these are not the known
         mountains. Not sure = it looks like it, but something stands in front of them (gas tanks, a wall).
         reach = how many degrees up or down the camera can be off."""
-        if self.map is None:
+        if not self.maps:
             return None
-        yaw, pitch, score, margin = compare(self.map, unroll(small(frame), ppd=FAST), reach=reach, yaws=SEEN, known=self._known, ppd=FAST)
+        self.best = yaw, pitch, score, margin = self._fit(unroll(small(frame), ppd=FAST), 0, reach)
         if score > .45 and margin > .1:
             return yaw, pitch, score, True
         return (yaw, pitch, score, False) if score > .39 and margin > .035 and abs(pitch) < 6 else None
@@ -140,17 +162,17 @@ class Compass:
         """The same while we fly and look about that many degrees up: (right, down, score, standing), or None. down is
         about -up. standing = the field of view is the one of the ground, so we do not fly any more.
         In the boost pictures of the night of 2026-12-22: at most 1 degree off, scores .49 to .74."""
-        if self.map is None:
+        if not self.maps:
             return None
         best, frame = None, small(frame)
         for fov in sorted(FLYING, key=lambda v: v != self._fov):    # the one that fitted last time comes first
-            yaw, pitch, score, margin = compare(self.map, unroll(frame, round(up), fov, FAST), round(up), 10, SEEN,
-                                                self._known, FAST)
+            yaw, pitch, score, margin = self._fit(unroll(frame, round(up), fov, FAST), round(up), 10)
             if best is None or score > best[2]:
                 best = yaw, pitch, score, margin
                 self._fov = fov
             if score > .6 and margin > .1:
                 break
+        self.best = best
         return best[:3] + (self._fov == FOV,) if best[2] > .42 and best[3] > .08 else None
 
 

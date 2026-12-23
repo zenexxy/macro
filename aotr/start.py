@@ -15,12 +15,18 @@ REMEMBER = log.ROOT / "logs" / "camera.json"       # the last camera measurement
 LOCK_UNITS = 300   # how far the mouse moves for the shift lock test: about 19 degrees
 
 
+def apart(a, b):
+    """How many times as big one measurement is as the other, in the direction where they differ more."""
+    return max(max(x / y, y / x) for x, y in zip(a, b))
+
+
 class Start:
     def __init__(self, cfg, cap, inp, safety):
         self.cfg, self.cap, self.inp, self.safety = cfg, cap, inp, safety
         self.c = cfg["combat"]
         self.log = log.get()
         self._turned = None         # degrees that LOCK_UNITS turned us
+        self._sure = False          # the known value comes from two tests on this PC that said the same
         self._remember()
 
     def _remember(self):
@@ -28,15 +34,16 @@ class Start:
         2026-12-22 23:17 the measurement failed, and everything was turned a third too little."""
         try:
             with open(REMEMBER) as f:
-                x, y = (float(v) for v in json.load(f))
+                x, y, *sure = (float(v) for v in json.load(f))
         except (OSError, ValueError, TypeError):
             return
         if .05 < x < 50 and .85 < y / x < 1.15:
             self.c["mouse_units_per_pixel"], self.c["mouse_units_per_pixel_y"] = x, y
+            self._sure = bool(sure)
 
     def prepare(self, fresh):
         """fresh = a new mission has just been loaded, so we stand on the start platform."""
-        self._shift_lock(fresh)
+        self._locked = self._shift_lock(fresh)
         self._zoom_out()
         self._measure()
         self._face_the_map(fresh)
@@ -97,18 +104,20 @@ class Start:
         return x, y if y and .85 < y / x < 1.15 else x * calibrate.UP_DOWN
 
     def _measure(self):
-        """Every aim depends on it. The turn of the shift lock test is enough as long as it says about the same as last
-        time; else measure carefully."""
-        quick, known = self._quick(), self._known()
-        apart = lambda a, b: max(max(x / y, y / x) for x, y in zip(a, b))
-        r = quick
-        if r is None or apart(r, known) > 1.15:
-            r = self._careful() or self._careful()      # the first one can fail, e.g. while the game still loads
+        """Every aim depends on it. The turn of the shift lock test is enough when it says about the same as last time, or
+        the same twice; else measure carefully."""
+        quick, known = self._quick() or self._quick_elsewhere(), self._known()
+        r, sure = quick, quick is not None
+        if quick and apart(quick, known) > 1.15:
+            r = self.twice(quick)       # a wrong value from last time must not win (2026-12-23 02:39: 2.68 instead of 1.32)
+        if r is None:
+            r, sure = self._careful() or self._careful(), False     # the first one can fail, e.g. while the game still loads
             if r is not None and apart(r, known) > 1.4 and not (quick and apart(r, quick) < 1.15):
                 # moving clouds and titans can fool it (2026-12-22 00:09: 2.3 instead of 0.85). Your mouse speed rarely changes
                 self.log.info("  %.2f / %.2f is far from the last time (%.2f / %.2f): measuring again", *r, *known)
                 again = self._careful()
-                r = again if again is not None and apart(again, r) < 1.15 else None
+                # gas tanks right next to us slide only half as far as everything else, and that every time
+                r = again if again is not None and apart(again, r) < 1.15 and not self._sure else None
             if r is None and quick and apart(quick, known) < 2:
                 r = quick                               # better than an old value
         self.c["mouse_units_per_pixel"], self.c["mouse_units_per_pixel_y"] = r or known
@@ -116,12 +125,31 @@ class Start:
             self.log.warning("could not measure the camera (is shift lock on?) - using %.3f / %.3f", *known)
             return
         self.log.info("camera measured: %.3f mouse units per pixel left/right, %.3f up/down", *r)
+        if self._sure and not sure:
+            return
+        self._sure = sure
         try:
             REMEMBER.parent.mkdir(exist_ok=True)
             with open(REMEMBER, "w") as f:
-                json.dump([round(float(v), 4) for v in r], f)
+                json.dump([round(float(v), 4) for v in r] + [1] * sure, f)
         except OSError:
             pass
+
+    def _quick_elsewhere(self):
+        """The shift lock test could not tell how far we turned: we look at the ground (START by hand) or straight into the
+        clouds. The same test a little further up and down, until it can."""
+        if not self._locked:
+            return None
+        for up in (250, 250, 250, -1000, -250):
+            self.inp.move_relative(0, -up, max_units=1000)
+            self.safety.sleep(.15)
+            self._turned = None
+            quick = self._quick() if self._follows() else None
+            if quick:
+                return quick
+        self.inp.move_relative(0, -500, max_units=1000)     # back to where we were
+        self.safety.sleep(.15)
+        return None
 
     def _quick(self):
         """Left/right from the shift lock test; up/down always has the same proportion to it."""
@@ -132,6 +160,26 @@ class Start:
             return None
         now = LOCK_UNITS / (math.radians(self._turned) * calibrate.focal(frame.shape[0]))
         return now, y * now / x
+
+    def twice(self, first=None):
+        """Mouse units per pixel (left/right, up/down) from two shift lock tests in a row that say the same, or None."""
+        self._turned = None
+        if first is None:
+            first = self._quick() if self._follows() else None
+            self._turned = None
+        again = self._quick() if first and self._follows() else None
+        return tuple((a + b) / 2 for a, b in zip(first, again)) if again and apart(first, again) < 1.08 else None
+
+    def calibrate(self):
+        """For the Calibrate button: the same test as at every start, or None. The careful measurement can take the gas tanks
+        for the whole picture: it saved 2.18 instead of 1.32, and everything turned nearly twice as far (2026-12-23 02:37)."""
+        for _ in range(3):
+            r = self.twice()
+            if r:
+                return r
+        r = self._careful()     # only for a mouse so fast or slow that the test can't show it
+        again = self._careful() if r and not .3 < r[0] < 4 else None
+        return again if again and apart(r, again) < 1.15 else None
 
     def _careful(self):
         return calibrate.measure(self.cap, self.inp, self.safety, say=lambda m: self.log.info("  %s", m), settle=.15)
@@ -153,7 +201,8 @@ class Start:
         want, here = self.c.get("start_degrees", 0), 0.0    # here = how far we have turned since the first picture
         there, sure = None, False                           # the right direction, measured like here
         guess = None                                        # Shiganshina: the gate was probably there
-        sides = [-25, 25, -50, 50] if fresh else []
+        around = fresh or name != "gate"                    # START by hand too: mostly pressed right at the spawn
+        sides = [-25, 25, -50, 50] if around else []
         leveled = False
         for _ in range(16):
             frame = self.cap.grab()
@@ -187,7 +236,7 @@ class Start:
                 return
             there = None
             if not sides:
-                if leveled or not fresh:
+                if leveled or not around:
                     break
                 self.log.info("nothing we know -> levelling the camera")   # it may look far up or down
                 self._turn(-here, 100)
@@ -207,4 +256,8 @@ class Start:
         frame = self.cap.grab()
         if frame is not None:
             log.save_frame(frame, "fail_direction", ext="jpg", keep=10)
+        best = getattr(compass.get(name), "best", None)
+        if best:
+            self.log.info("  the best guess was %.0f to the right, %.0f down (%.0f %% sure, %.0f %% more than the next one)",
+                          best[0], best[1], 100 * best[2], 100 * best[3])
         self.log.warning("the mountains don't tell which way we look -> starting straight ahead, looking again in the air")
