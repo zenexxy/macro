@@ -14,7 +14,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import log, vision
+from . import amounts, log, vision
 from .config import ROOT
 
 LINK_FILE = ROOT / "webhook.txt"
@@ -128,6 +128,8 @@ def _digits():
 def amount(box, tesseract=None):
     """The number at the bottom right, or None when it is not certain. Our own digits first, else Tesseract."""
     number = _by_digits(box)
+    if number is None:      # blurred
+        number = amounts.read(box)
     return _by_tesseract(box, tesseract) if number is None and tesseract is not None else number
 
 
@@ -176,13 +178,13 @@ def _text(frame, region, scale, tesseract):
 def stats(frame, tesseract):
     """{"time": "1:37", "titans": 51, "failed": True}, as far as it can be read."""
     text = _text(frame, STATS, 2, tesseract)
-    digits = str.maketrans("IL|O", "1110")
+    digits = str.maketrans("IL|!O", "11110")
     out = {}
-    m = re.search(r"TAKEN\D*?([\dIL|O:.]{6,})", text)
+    m = re.search(r"TAKEN\D*?([\dIL|!O:.]{6,})", text)
     clock = re.sub(r"\D", "", m[1].translate(digits)) if m else ""
     if len(clock) == 6:
         out["time"] = f"{int(clock[:2]) * 60 + int(clock[2:4])}:{clock[4:]}"
-    m = re.search(r"KILLED\W*([\dIL|O]{1,3})\b", text)
+    m = re.search(r"KILLED\W*([\dIL|!O]{1,3})(?!\w)", text)
     if m:
         out["titans"] = int(m[1].translate(digits))
     if "FAIL" in _text(frame, TITLE, 1, tesseract):
@@ -199,6 +201,8 @@ def read(frame, tesseract):
         if name is None:
             log.save_frame(icon(box), f"reward_{color}", keep=20)   # to give it a name later
         out.append({"name": name, "rarity": color, "amount": amount(box, tesseract)})
+    if any(r["amount"] is None for r in out):
+        log.save_frame(vision.crop(frame, BOXES), "reward_amounts", ext="jpg", keep=15)     # to learn to read them
     return out
 
 

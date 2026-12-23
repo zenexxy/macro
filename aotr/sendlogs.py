@@ -20,6 +20,7 @@ SIZES = (9_500_000, 4_500_000)      # Discord takes at least 10 MB per file; sai
 RUNS, HOURS = 20, 24                # the newest runs, and the pictures of the last day before the newest one
 FIRST = re.compile(r"\d{6}_(fail|offline|screen|raw|regions)")      # pictures of when something went wrong
 FIRST_MOST = 25                     # the newest ones of these come before all other pictures
+UNREAD, UNREAD_MOST = re.compile(r"\d{6}_reward_amounts"), 10       # then these small ones
 MORE = ("camera.json", "retries.json", "gui_crash.txt")
 
 
@@ -87,6 +88,7 @@ def pack(limit, folder=None, about=""):
         since = runs[0][0] - HOURS * 3600
         found = [f for f in _newest((folder / "frames").glob("*.*")) if f[0] >= since and f[1].suffix in (".jpg", ".png", ".txt")]
         first = [f for f in found if FIRST.match(f[1].name)][:FIRST_MOST]
+        first += [f for f in found if UNREAD.match(f[1].name)][:UNREAD_MOST]
         for at, p in first + [f for f in found if f not in first]:
             try:
                 picture = _picture(p)
