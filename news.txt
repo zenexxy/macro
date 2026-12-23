@@ -1,1 +1,1 @@
-Finds the last titans much more often, opens Roblox again right away after a restart, and no longer wastes the first spear.
+New boost route: five boosts with shorter pauses, a little to the right, so that more titans follow you.
