@@ -75,8 +75,6 @@
     "menu_after_retries": 10,
     "menu_after_comment": "After this many RETRYs it presses LEAVE and starts the same mission again through the menu: PLAY, MISSIONS, map, mode (OBJECTIVES), difficulty, REWARDS switch on (menu_rewards), CREATE, START. 0 = never. Modifiers are left as they are.",
     "menu_rewards": true,
-    "fit_window": true,
-    "fit_window_comment": "On a screen that is not 16:9 (many laptops, very wide screens) the game puts its bars elsewhere. Then the macro leaves full screen and makes the Roblox window 16:9 when you press START.",
     "rejoin": true,
     "rejoin_minutes": 30,
     "rejoin_slot": "A",
@@ -118,7 +116,18 @@
       "2",
       "5"
     ],
-    "near_skills_comment": "Outskirts: before these slots it grapples down to close_skill_height above the titans, then uses them, then backflips (the player: 2 and 5).",
+    "near_skills_comment": "Slots that hit what is around us: backflip right after them (the player: 2 and 5).",
+    "spear_skills": [
+      "3"
+    ],
+    "spear_skills_comment": "Slots that throw thunder spears: after them it grapples in until the spears pop.",
+    "skill_range": {
+      "2": "close",
+      "3": "medium",
+      "4": "long",
+      "5": "close"
+    },
+    "skill_range_comment": "From where each slot is used on the thunder spears, set it in the window. close = grapple down to combat.close_skill_height above the titans first, medium and long = combat.range_heights.",
     "titan_skills_comment": "Colossal combo, works the same way. Set it in the window.",
     "combat_skills_comment": "Thunder spear combo: these slots one after the other, over and over. One on cooldown is skipped, and it shoots spears in between. Set it in the window.",
     "float_seconds": {
@@ -563,11 +572,14 @@
     "close_skill_seconds": 1.0,
     "hooks": false,
     "reach": {
-      "m1": 1200,
-      "3": 350,
-      "5": 350
+      "m1": 1200
     },
-    "reach_comment": "Outskirts: higher up than this it first grapples in before it uses the spear / this skill.",
+    "reach_comment": "Outskirts: higher up than this it first grapples in before it throws a spear.",
+    "range_heights": {
+      "medium": 350,
+      "long": 1200
+    },
+    "range_heights_comment": "How high above the titans a skill of medium or long range is used at the most (keys.skill_range); higher up it first grapples in.",
     "spear_near": 30,
     "spear_near_comment": "Outskirts: after a spear or skill it holds the grapple until the left number at the crosshair is under this or gone, then it backflips at once.",
     "skill_flip_height": 165,

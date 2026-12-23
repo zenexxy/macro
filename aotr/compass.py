@@ -49,6 +49,10 @@ def unroll(frame, up=0, fov=FOV, ppd=PPD):
     use = np.ones_like(grey)
     for x0, x1, y0, y1 in ((0, 1, 0, .075), (0, 1, .75, 1), (.36, .64, .4, 1), (.82, 1, .14, .36)):
         use[int(y0 * H):int(y1 * H), int(x0 * W):int(x1 * W)] = 0
+    seen = np.flatnonzero(frame[::8, :, 1].max(axis=0))     # black at the sides: the window is not that wide
+    if len(seen) and (seen[0] > 2 or seen[-1] < W - 3):
+        edge = math.ceil(8 * H / 1440)
+        use[:, :seen[0] + edge] = use[:, seen[-1] + 1 - edge:] = 0
     grey = cv2.remap(grey, x, y, cv2.INTER_LINEAR).astype(np.float32)
     mask = cv2.remap(use, x, y, cv2.INTER_NEAREST).astype(np.float32)
     # how much brighter than its surroundings, compared to how much the surroundings vary: the same in fog and in sun

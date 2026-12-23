@@ -67,7 +67,7 @@ class Combat:
         self._empty = 0             # spears and skills in a row with no titan below us and no damage
         self._fails = 0             # times in a row a skill did not go off
         self._pull_since = None     # the hook is held since then
-        self._reach = dict(self.c.get("reach", {}))        # from how far away the spear / a skill works
+        self._closer = {}           # a skill that did not go off: from how far away it is tried now
         self._opening = True        # open map: the first thing after the two backflips is one spear
         self._close_at = -99.0      # last press of the close skill (2)
         self._combo_at = {"combat_skills": 0, "titan_skills": 0}  # which slot of each combo comes next
@@ -1440,7 +1440,7 @@ class Combat:
         if key is None:
             self._let_go_hooks()
             return self._wait()
-        if self._from_close(key):  # skills 2 and 5: grapple all the way down to them first
+        if self._skill_range(key) == "close":  # grapple all the way down to them first
             if not self._close_enough(now):
                 self._pull()
                 if not self._watch_numbers(self._close_enough):
@@ -1448,9 +1448,10 @@ class Combat:
                 if key not in self.k.get("close_skills", []) and self._landing():
                     return self._flip_up("about to land")  # too low already to float there for 4 s
             return self._use(frame, key, time.monotonic())
-        if self._dist is not None and self._dist > self._reach.get(key, 450) and self._confirmed(now):
+        reach = self._reach(key)
+        if self._dist is not None and self._dist > reach and self._confirmed(now):
             self._pull()
-            self._watch_numbers(lambda now: self._landing() or self._dist is not None and self._dist <= self._reach.get(key, 450))
+            self._watch_numbers(lambda now: self._landing() or self._dist is not None and self._dist <= reach)
             return "pull"
         return self._use(frame, key, now)
 
@@ -1477,12 +1478,25 @@ class Combat:
         """A certain number has just told us how high we are."""
         return self._up.h is not None and self._up.sure(now)
 
-    def _from_close(self, key):
-        """Outskirts: a skill to be used right above the titans (the player: 2 and 5)."""
-        return key in self.k.get("near_skills", self.k.get("close_skills", []))
+    def _skill_range(self, key):
+        """From where a skill is used, chosen in the window: "close", "medium" or "long"."""
+        return self.k.get("skill_range", {}).get(key, "medium") if key != "m1" else "long"
+
+    def _reach(self, key):
+        """Higher up than this it first grapples in before it uses the spear or this skill."""
+        if key == "m1":
+            return self.c.get("reach", {}).get("m1", 1200)
+        high = {"close": self.c.get("close_skill_height", 125), "medium": 350, "long": 1200, **self.c.get("range_heights", {})}
+        return min(high.get(self._skill_range(key), 350), self._closer.get(key, 9999))
+
+    def _hits_here(self, key):
+        """A skill that hits what is around us, so backflip right after it. The others throw spears, those have to be
+        grappled to until they pop."""
+        return key != "m1" and key not in self.k.get("spear_skills", ["3"]) and \
+            (key in self.k.get("near_skills", []) or self._skill_range(key) == "close")
 
     def _close_enough(self, now):
-        """Near enough to the titans for skill 2 or 5 by the time the key arrives?"""
+        """Near enough to the titans for a skill of close range by the time the key arrives?"""
         low = self._up.at(.1)
         return self._confirmed(now) and low <= self.c.get("close_skill_height", 125) or self._landing()
 
@@ -1578,7 +1592,7 @@ class Combat:
         self._beat = self._new_beat(key, now, frame)
         if self._confirmed(now) and self._up.h < 400:
             self._empty = 0 if vision.heap_below(frame, self.cfg) is not None else self._empty + 1
-        if self._from_close(key):
+        if self._hits_here(key):
             self._let_go_hooks()
         if key == "m1":
             self.inp.tap(self.k["slash"], hold=0.04)
@@ -1615,7 +1629,7 @@ class Combat:
         spear is near or has popped, then backflip at once."""
         b, since = self._beat, now - self._beat["at"]
         key = b["key"]
-        near_skill = self._from_close(key)
+        near_skill = self._hits_here(key)
         if not b["off"]:
             went = self._went_off(b, frame, now, since)
             if went:
@@ -1641,8 +1655,8 @@ class Combat:
                     b["off"] = True
             elif went is False:  # a skill did not go off: closer, the combo brings it again
                 self._beat = None
-                if b["high"] and not near_skill:
-                    self._reach[key] = max(250, min(self._reach.get(key, 450), .85 * b["high"]))
+                if b["high"] and self._skill_range(key) != "close":
+                    self._closer[key] = max(250, min(self._reach(key), .85 * b["high"]))
                 self.log.info("skill %s did not go off from %s high", key, "%.0f" % b["high"] if b["high"] else "?")
                 self._fails += 1
                 if self._fails >= 2:  # don't fall down pressing it again and again: a spear in between
@@ -1704,7 +1718,7 @@ class Combat:
         without a reason for a backflip."""
         b, since = self._beat, now - self._beat["at"]
         key = b["key"]
-        if self._from_close(key):
+        if self._hits_here(key):
             return "after skill %s" % key if since > self.c.get("flip_after", {}).get(key, 1.2) else None
         early = since < self.c.get("flip_after", {}).get(key, .2) or not b["off"]
         high = self._up.at(0) if self._confirmed(now) else None

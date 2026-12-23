@@ -15,7 +15,7 @@ It only looks at the screen and presses keys and moves the mouse, the way you wo
 ## Before you start
 
 - In the game: **Hook Assist, Lock On and Nape Assist on**, transformation on slot 1, thunder spears.
-- Leave Roblox full screen or maximised, and don't cover it. Any screen size and Windows display scaling is fine. On a screen that is not 16:9 the macro makes the Roblox window 16:9 when it starts.
+- Leave Roblox full screen or maximised, and don't cover it. Any screen size, shape and Windows display scaling is fine: when it starts, the macro looks how big Roblox is and where the game draws its bars and buttons there. It never changes the Roblox window.
 - Set up the first mission yourself (map, mode, difficulty). The macro takes over once you are in the mission.
 - **Shiganshina Breach**: just stand where the mission starts. The macro finds the gate in the wall, boosts over it to the titans outside, skips the cutscene and transforms on the roof of the headquarters.
 
@@ -23,7 +23,7 @@ It only looks at the screen and presses keys and moves the mouse, the way you wo
 
 - **START** (or **F6** in the game) starts. **STOP** or **F12** stops at once and lets go of every key. It pauses by itself when Roblox is not in front.
 - **Home**: status, runs, time and a short list of what happened.
-- **Macro**: which macro, which skills in which order, and at how much percent it transforms.
+- **Macro**: which macro, which skills in which order, from which range each skill is used, and at how much percent it transforms. **Close** goes down until it is right above the titans first (for skills that hit around you), **Medium** comes a bit closer when it is high up, **Long** uses the skill from high up too.
 - **Webhook**: paste the link of a Discord webhook, and after every run it sends what you got. Keep that link to yourself: whoever has it can post in your channel.
 - **Settings**: difficulty, after how many runs it stops (0 = never), after how many retries it goes back through the menu, and **updates**.
 

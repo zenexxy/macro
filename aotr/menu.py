@@ -77,6 +77,7 @@ class Menu:
     def __init__(self, cfg, inp, safety, reader, offline=None):
         self.cfg, self.inp, self.safety, self.reader, self.offline = cfg, inp, safety, reader, offline
         self.log = log.get()
+        self.layout = getattr(getattr(inp, "capture", None), "layout", None)
         self.lost = None           # since when the connection is gone, until a page of the game is there again
         self.begin()
 
@@ -88,7 +89,7 @@ class Menu:
         self.rejoining = joining   # Reconnect was pressed and we are not in the lobby yet: it asks for the slot
         self.slot = None           # where the SELECT button of our slot is
         self.mode_set = None       # the map for which the game mode is chosen
-        self.seen, self.unread = None, 0
+        self.seen, self.unread, self.blind = None, 0, 0
         self.clicks = {}           # what was clicked how often since the last new page
         self.at = -99.0
         self.began = self.last_new = time.monotonic()
@@ -165,6 +166,8 @@ class Menu:
     def _click(self, what, point, wait=1.2, sure=False):
         """One click, then the cursor goes away from the buttons and the page gets time to change."""
         n = self.clicks[what] = self.clicks.get(what, 0) + 1
+        if n == 3 and self.layout and self.layout.words(self.reader):   # nothing happens: maybe the button is elsewhere
+            self.inp.capture.grab()
         self.log.info("menu: %s%s", what, "" if n == 1 else " again (%d)" % n)
         if self.inp.click_at(*point, sure=sure) is False:
             self.log.info("shift lock holds the cursor in the middle -> switching it off for the click")
@@ -199,6 +202,11 @@ class Menu:
             self.seen = name
         if name and name not in ("end", "dialog", "mission", "black", "loading"):
             self.in_menu = True
+        self.blind = 0 if name else self.blind + 1
+        if self.layout and name:
+            self.layout.keep(name)
+        elif self.layout and self.blind in (2, 6, 14, 30, 60, 100):   # not 16:9: maybe this page is somewhere else
+            self.layout.words(self.reader)
         m = self.cfg["mission"]
         if self.lost:
             if name in (None, "offline", "black", "loading"):  # Roblox takes its time to come back

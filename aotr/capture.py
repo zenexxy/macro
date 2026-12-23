@@ -5,6 +5,8 @@ import sys
 import cv2
 import numpy as np
 
+from .layout import Layout, same_size
+
 IS_WINDOWS = sys.platform == "win32"
 
 if IS_WINDOWS:
@@ -53,7 +55,6 @@ def client_rect(hwnd):
 
 HIGH = 1440     # Every picture is made this high, whatever the screen: all the sizes in the code are meant for that.
 SCREEN = [HIGH]  # how high the pictures really are, before that
-WIDE = 16 / 9   # the shape of window the positions in config.json are meant for
 
 
 def scaling(hwnd):
@@ -64,65 +65,14 @@ def scaling(hwnd):
         return 100
 
 
-def same_size(frame):
-    """The picture as it would be on a screen 1440 lines high."""
-    h, w = frame.shape[:2]
-    if h == HIGH:
-        return frame
-    return cv2.resize(frame, (round(w * HIGH / h), HIGH), interpolation=cv2.INTER_LINEAR if h < HIGH else cv2.INTER_AREA)
-
-
-def best_window(work, border):
-    """(x, y, width, height) for the whole window, so that its inside is as big as possible and 16:9.
-    work = (left, top, right, bottom) of the screen without the taskbar, border = (width, height) of the window's frame."""
-    left, top, right, bottom = work
-    w, h = right - left - border[0], bottom - top - border[1]
-    w, h = (w, round(w / WIDE)) if w / h < WIDE else (round(h * WIDE), h)
-    return left + (right - left - w - border[0]) // 2, top, w + border[0], h + border[1]
-
-
-def fit_window(hwnd, press_f11, sleep):
-    """The game puts its bars elsewhere on a screen that is not 16:9 (laptops with 16:10, very wide ones). So there: leave
-    full screen and give the window a 16:9 inside. Returns (width, height) of the inside before and after."""
-    before = client_rect(hwnd)[2:]
-    if not IS_WINDOWS or min(before) < 200 or abs(before[0] / before[1] / WIDE - 1) < .01:
-        return before, before
-
-    class MonitorInfo(ctypes.Structure):
-        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
-                    ("dwFlags", wintypes.DWORD)]
-    info = MonitorInfo(ctypes.sizeof(MonitorInfo))
-    user32.MonitorFromWindow.restype = ctypes.c_void_p
-    user32.GetMonitorInfoW(ctypes.c_void_p(user32.MonitorFromWindow(hwnd, 2)), ctypes.byref(info))
-    screen = info.rcMonitor.right - info.rcMonitor.left, info.rcMonitor.bottom - info.rcMonitor.top
-    if before == screen:
-        press_f11()
-        for _ in range(20):
-            sleep(.1)
-            if client_rect(hwnd)[2:] != screen:
-                break
-        else:
-            return before, before
-        sleep(.5)
-    if user32.IsZoomed(hwnd):
-        user32.ShowWindow(hwnd, 9)  # SW_RESTORE: a maximised window can't be given another size
-        sleep(.4)
-    whole = wintypes.RECT()
-    user32.GetWindowRect(hwnd, ctypes.byref(whole))
-    inside = client_rect(hwnd)
-    border = whole.right - whole.left - inside[2], whole.bottom - whole.top - inside[3]
-    work = info.rcWork.left, info.rcWork.top, info.rcWork.right, info.rcWork.bottom
-    user32.SetWindowPos(hwnd, None, *best_window(work, border), 0x0014)  # keep the order of the windows, don't activate
-    sleep(.8)
-    return before, client_rect(hwnd)[2:]
-
-
 class WindowCapture:
     def __init__(self):
         import mss
         self._sct = mss.mss()
         self.hwnd = None
         self.rect = None
+        self.layout = Layout()      # makes a 16:9 picture out of every shape of window
+        self.fight = False          # we are in a mission (set by the runner)
 
     def refresh(self):
         self.hwnd = find_roblox()
@@ -130,7 +80,8 @@ class WindowCapture:
         return self.hwnd is not None
 
     def grab(self):
-        """BGR numpy frame of the Roblox client area, always HIGH lines high, or None (no window / minimised)."""
+        """BGR numpy frame of the Roblox client area, always HIGH lines high and as if the window were 16:9 (layout.py),
+        or None (no window / minimised)."""
         if self.hwnd is None and not self.refresh():
             return None
         try:
@@ -144,7 +95,8 @@ class WindowCapture:
             return None
         SCREEN[0] = h
         shot = self._sct.grab({"left": x, "top": y, "width": w, "height": h})
-        return same_size(cv2.cvtColor(np.asarray(shot), cv2.COLOR_BGRA2BGR))   # 10 times as fast as cutting it out with numpy
+        shot = cv2.cvtColor(np.asarray(shot), cv2.COLOR_BGRA2BGR)   # 10 times as fast as cutting it out with numpy
+        return self.layout.picture(shot, self.fight)
 
     def grab_middle(self, width=240, height=160):
         """Only the middle of the window (crosshair and its numbers), which is many times faster than all of it.
@@ -160,9 +112,9 @@ class WindowCapture:
         return piece if h == HIGH else cv2.resize(piece, size, interpolation=cv2.INTER_LINEAR if h < HIGH else cv2.INTER_AREA)
 
     def to_screen(self, fx, fy):
-        """Window fraction -> absolute screen pixel (for clicks)."""
-        x, y, w, h = self.rect
-        return int(x + fx * w), int(y + fy * h)
+        """A place in the last picture (share of its width and height) -> absolute screen pixel (for clicks)."""
+        x, y = self.layout.point(fx, fy)
+        return int(self.rect[0] + x), int(self.rect[1] + y)
 
 
 class ImageSource:

@@ -65,7 +65,7 @@ class Runner:
                     self.safety.sleep(2); continue
                 try:
                     if not self._fitted:
-                        self._fit_window()
+                        self._see_screen()
                         continue
                     self.step(frame)
                     if getattr(self, "_paused", False):
@@ -98,21 +98,14 @@ class Runner:
             log.flush()
             self.log.info("finished: %d runs", self.runs)
 
-    def _fit_window(self):
-        """Once, as soon as Roblox is in front: see which screen this is, and make the window 16:9 when it isn't."""
-        hwnd, fit = getattr(self.cap, "hwnd", None), self.cfg["mission"].get("fit_window", True)
+    def _see_screen(self):
+        """Once, as soon as Roblox is in front: which screen this is. Everything fits itself to it (layout.py)."""
+        hwnd = getattr(self.cap, "hwnd", None)
         if hwnd and capture.IS_WINDOWS:
             if not capture.roblox_in_front(hwnd):
                 raise RobloxNotInFront()
-            self._fitted = True         # one try, whatever comes of it
-            before = after = tuple(self.cap.rect[2:])
-            if fit:
-                before, after = capture.fit_window(hwnd, lambda: self.inp.tap("f11"), self.safety.sleep)
-            self.log.info("Roblox is %dx%d, display scaling %d %%", *before, capture.scaling(hwnd))
-            if after != before:
-                self.log.info("window made 16:9: %dx%d", *after)
-            if abs(after[0] / after[1] / capture.WIDE - 1) > .02:
-                self.log.warning("the Roblox window is not 16:9, so the macro may not find everything on it")
+            self.cap.layout.note = self.log.info
+            self.log.info("Roblox is %dx%d, display scaling %d %%", *self.cap.rect[2:], capture.scaling(hwnd))
         self._fitted = True
 
     # ---------------------------------------------------------------------------
@@ -273,6 +266,7 @@ class Runner:
     def _enter(self, state):
         self.log.info("screen: %s -> %s", self.state, state)
         self.state, self.state_since = state, time.monotonic()
+        self.cap.fight = state == "IN_MISSION"
         self.safety.progress()
 
     def _fail(self, frame, why):
