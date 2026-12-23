@@ -716,29 +716,44 @@ _MARK = np.array([
     [41, 83, 140, 169, 74, 46, 55, 45, 49, 114, 160, 88, 41], [37, 67, 121, 170, 89, 52, 47, 52, 51, 130, 136, 76, 37],
     [29, 32, 64, 134, 164, 112, 88, 64, 121, 129, 77, 39, 27], [34, 41, 38, 82, 158, 183, 133, 152, 146, 82, 42, 34, 23]], np.uint8)
 MARK_LEAST = .72
+MARK_SIZES = (.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5)     # how big it is depends on the screen and a bit on how far away he is
 
 
 def titan_marks(frame):
-    """[(x, y)] window fractions of those diamonds, the surest first. About 50 ms, so only for looking around."""
+    """[(x, y)] window fractions of those diamonds, the surest first. About 100 ms, so only for looking around.
+    First the middle size over the whole picture, which finds all of them a bit, then the real size right there. (Until
+    2026-12-23 only the size of one screen was known, and on another one the last titans were in the picture unseen.)"""
     H, W = frame.shape[:2]
-    k = H / 1440
-    mark = _MARK if abs(k - 1) < .02 else cv2.resize(_MARK, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
     y0, y1 = int(.075 * H), int(.76 * H)
     b, g, r = cv2.split(frame[y0:y1])
     pale = cv2.min(cv2.min(b, g), r)  # white in a world of fire and red fog: only white has much of all three colours
-    like = cv2.matchTemplate(pale, mark, cv2.TM_CCOEFF_NORMED)
-    top = cv2.dilate(like, np.ones((9, 9), np.uint8))
-    h, w = mark.shape
-    out = []
-    for y, x in zip(*np.where((like >= MARK_LEAST) & (like == top))):
-        part = pale[y:y + h, x:x + w].astype(np.float32)
-        ring, inside = part[mark > 110].mean(), part[int(.55 * h):int(.75 * h) + 1, int(.42 * w):int(.6 * w) + 1].mean()
-        fx, fy = (x + w / 2) / W, (y + h / 2 + y0) / H
+    marks = {s: cv2.resize(_MARK, None, fx=s * H / 1440, fy=s * H / 1440, interpolation=cv2.INTER_LINEAR if s * H >= 1440 else cv2.INTER_AREA)
+             for s in MARK_SIZES}
+    like = cv2.matchTemplate(pale, marks[1.2], cv2.TM_CCOEFF_NORMED)
+    ys, xs = np.where((like >= .6) & (like == cv2.dilate(like, np.ones((9, 9), np.uint8))))
+    h, w = marks[1.2].shape
+    edge, out = int(6 * H / 1440) + 1, []
+    for i in np.argsort(-like[ys, xs])[:120]:
+        x0, top = max(0, xs[i] - edge), max(0, ys[i] - edge)
+        patch, best = pale[top:ys[i] + h + edge, x0:xs[i] + w + edge], (0, None)
+        for s, mark in marks.items():
+            if patch.shape[0] >= mark.shape[0] and patch.shape[1] >= mark.shape[1]:
+                _, fit, _, at = cv2.minMaxLoc(cv2.matchTemplate(patch, mark, cv2.TM_CCOEFF_NORMED))
+                if fit > best[0]:
+                    best = fit, s, at
+        fit, s, at = best if best[1] else (0, 1.0, (0, 0))
+        if fit < (MARK_LEAST if s == 1.0 else .8):      # the letters of the objectives look like bigger ones up to .78
+            continue
+        mark = marks[s]
+        mh, mw = mark.shape
+        part = patch[at[1]:at[1] + mh, at[0]:at[0] + mw].astype(np.float32)
+        ring, inside = part[mark > 110].mean(), part[int(.55 * mh):int(.75 * mh) + 1, int(.42 * mw):int(.6 * mw) + 1].mean()
+        fx, fy = (x0 + at[0] + mw / 2) / W, (top + at[1] + mh / 2 + y0) / H
         if ring - inside < 30:
             continue
-        if fx > .82 and fy < .3 or .43 < fx < .57 and .47 < fy < .77:  # objectives; our own character and the crosshair number
+        if fx > .8 and fy < .34 or .43 < fx < .57 and .47 < fy < .77:  # objectives; our own character and the crosshair number
             continue
-        out.append((float(like[y, x]), fx, fy))
+        out.append((fit, fx, fy))
     return [(x, y) for _, x, y in sorted(out, reverse=True)]
 
 

@@ -125,9 +125,12 @@ class Combat:
         self._crowds = []           # how many stood there in the last few pictures: one odd picture does not count
         self._hunt = None           # going to a titan that is left far away: {since, turns, yaw, seen}
         self._goal = None           # the one we were going to: (direction, when seen, killed so far)
+        self._looked = 0, None, -99.0   # how far around we had looked when we had to stop, the best we saw, and when
+        self._nowhere = 0           # boosts ahead because there was nobody anywhere
         self._hunt_again = -99.0    # looking around for them again not before that
         self._near_rounds = 0       # how often one was near without anybody getting killed
-        self._below_at = -99.0      # after the titan form: when we last saw a titan below us
+        self._below_at = -99.0      # after the titan form: when we last saw a titan below us (or had no time to look yet)
+        self._below_seen = -99.0    # the same, but really seen
         self._below_look = -99.0
         self._gas_gone = None       # since when the gas bar is empty
         self._gas_told = False
@@ -994,7 +997,9 @@ class Combat:
             self.log.info("%s: %s titans left, none in sight -> looking for them", begin, self.kills.left or "some")
             log.save_frame(frame, "hunt", ext="jpg", keep=40)
             self._stop_moving()
-            h = self._hunt = dict(since=now, turns=0, yaw=None, seen=now)
+            # the way back up cuts a look around short, so go on where the last one ended instead of starting over
+            turns, best = self._looked[:2] if now - self._looked[2] < 10 else (0, None)
+            h = self._hunt = dict(since=now, turns=turns, best=best, yaw=None, seen=now)
             if self._goal and now - self._goal[1] < 12 and self._goal[2] == self.kills.done:
                 h["yaw"] = self._goal[0]    # on to the same one, not back and forth between two
                 self._turn_to(h["yaw"])
@@ -1003,6 +1008,13 @@ class Combat:
             self.safety.sleep(.15)
             return None
         t = self._far_titan(frame)
+        if t is not None and h["yaw"] is None and t[1] < math.radians(self.c.get("hunt_sure_degrees", 9)) and not self._all_around():
+            # far away: maybe there is a nearer one in another direction (it flew back and forth between two)
+            if h["best"] is None or t[1] > h["best"][1]:
+                h["best"] = t
+            t = None
+        if t is None and h["best"] is not None and self._all_around():
+            t, h["best"] = h["best"], None
         if t is None:
             if h["yaw"] is not None and now - h["seen"] < 1.0:
                 self.safety.sleep(.05)
@@ -1017,17 +1029,21 @@ class Combat:
             self.log.info("  there is one, %.0f degrees to the right and %.0f down%s", math.degrees(t[0] - self._yaw),
                           math.degrees(t[1]), "" if t[2] else " (only its mark)")
             log.save_frame(frame, "hunt", ext="jpg", keep=40)
-        h.update(yaw=t[0], seen=now, turns=0)
+        h.update(yaw=t[0], seen=now, turns=0, best=None)
         self._goal = t[0], now, self.kills.done
         self._turn_to(t[0])
         return t
+
+    def _all_around(self):
+        """Looked in every direction since we came here."""
+        return self._hunt["turns"] * self.c.get("hunt_turn_degrees", 60) >= 350
 
     def _walk_to_the_last(self, frame, now):
         """Colossal: walk to the titan that is left, then fight as usual."""
         t = self._look_for_it(frame, now, "Colossal")
         h = self._hunt
         if t is None:
-            if h["turns"] > 6:  # a whole turn and nobody: some steps ahead and look again
+            if self._all_around():  # nobody: some steps ahead and look again
                 h["turns"] = 0
                 self._walk()
                 self.safety.sleep(1.5)
@@ -1055,7 +1071,8 @@ class Combat:
         if vision.heap_below(frame, self.cfg) is not None or any(
                 .2 < t.cx < .8 and t.box[3] >= (.07 if .43 < t.cx < .57 and .45 < t.cy < .65 else .03)  # .07: our own back
                 for t in vision.find_titans(frame, self.cfg)):
-            self._below_at, self._near_rounds = now, 0
+            self._below_at = self._below_seen = now
+            self._near_rounds = 0
 
     def _nobody_below(self, now, seconds):
         return self._last_ones() and now - self._below_at > seconds
@@ -1068,6 +1085,7 @@ class Combat:
     def _end_hunt(self, now, wait):
         """Back to looking straight down, where we see how high we are and backflip in time."""
         boosted = self._hunt["boosts"] if self._hunt else 0
+        self._looked = (self._hunt["turns"], self._hunt["best"], now) if self._hunt else (0, None, -99.0)
         self._hunt, self._hunt_again = None, now + wait
         self._stop_moving()
         self._idle = self._empty = 0
@@ -1102,7 +1120,7 @@ class Combat:
             top = gate.top(frame, -math.degrees(self._pitch))
             ahead, close = self._steep(ahead, top), self._steep(close, top)
         if t is None:
-            if h["turns"] <= 6:
+            if not self._all_around():
                 return "hunt"
             h["turns"] = 0
             if not self._gas_ok:
@@ -1111,6 +1129,9 @@ class Combat:
             if self._gate and math.hypot(*self._spot) > self.c.get("hunt_leash", 600):     # they stay near the gate
                 self._turn_to(math.atan2(-self._spot[0], -self._spot[1]))
                 return self._boost("  nobody to be seen from here -> back to where they were (%.0f away)" % math.hypot(*self._spot), ahead)
+            self._nowhere += 1      # in a growing square around here, not further and further away
+            if self._nowhere in (2, 3, 5, 7, 10, 13):
+                self._turn(math.radians(90), 0)
             return self._boost("  nobody to be seen from here -> one boost ahead", ahead)
         near = t[1] > math.radians(self.c.get("hunt_close_degrees", 20)) or t[2] > self.c.get("hunt_close_size", .035)
         if near and not self._near_rounds:
@@ -1431,6 +1452,9 @@ class Combat:
         if key is None:
             self._let_go_hooks()
             return self._wait()
+        if key in self.k.get("close_skills", []) and self._last_ones() and now - self._below_seen > 1.5:
+            self._let_go_hooks()    # only for somebody really there: it takes a minute until it is ready again, and often
+            return self._wait()     # nothing else is left by now
         if self._skill_range(key) == "close":  # grapple all the way down to them first
             if not self._close_enough(now, key):
                 self._pull()
@@ -1569,8 +1593,9 @@ class Combat:
         return None
 
     def _what_next(self, frame, spears):
-        """'m1' or the next slot of the combo that is ready. None = nothing at all."""
-        n = None if self._opening else self._next(frame, "combat_skills")
+        """'m1' or the next slot of the combo that is ready. None = nothing at all. The first one has to be a spear, but
+        without any left that waited forever (2026-12-23 10:28, nothing used for 90 s with skill 2 ready)."""
+        n = None if self._opening and spears >= .06 else self._next(frame, "combat_skills")
         if n:
             self._place = n[0]
         return n[1] if n else "m1" if spears >= .06 else None

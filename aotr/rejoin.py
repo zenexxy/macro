@@ -24,23 +24,35 @@ def possible():
 
 
 def leave(hwnd, safety):
-    """Close that Roblox window, like its X. When it doesn't react, end the program. True = it is gone."""
+    """Close that Roblox window, like its X, then end the program. True = it is gone. Where the window closes at once,
+    Roblox goes on running without one, and the link we open next does nothing (3 of 4 times on 2026-12-23, a minute lost
+    each time). Where it had to be ended, the next one opened 48 of 48 times."""
     user32 = capture.user32
     pid = capture.wintypes.DWORD()
     user32.GetWindowThreadProcessId(hwnd, capture.ctypes.byref(pid))
     user32.PostMessageW(hwnd, 0x0010, 0, 0)     # WM_CLOSE
-    for i in range(80):
+    gone = lambda: not user32.IsWindow(hwnd) or not user32.IsWindowVisible(hwnd)
+    for i in range(10):     # it often asks "leave?" instead of closing, so don't wait long
         safety.sleep(.25)
-        if not user32.IsWindow(hwnd) or not user32.IsWindowVisible(hwnd):
+        if gone():
+            safety.sleep(1)     # the time to save its settings
+            break
+    if pid.value:
+        done = subprocess.run(["taskkill", "/F", "/PID", str(pid.value)], capture_output=True, creationflags=0x08000000)
+        if done.returncode == 0:
+            log.get().info("  Roblox was still running -> ended it")
+        safety.sleep(.5)
+    for i in range(60):
+        if gone():
             return True
-        if i == 9 and pid.value:     # it asks "leave?" instead of closing (50 of 50 times), so don't wait long
-            log.get().info("  Roblox does not close -> ending it")
-            subprocess.run(["taskkill", "/F", "/PID", str(pid.value)], capture_output=True, creationflags=0x08000000)
+        safety.sleep(.25)
     return False
 
 
-def join(place, attempt, cap, safety, seconds=60):
-    """Open the game and wait until its window is there and in front. False = nothing came."""
+def join(place, attempt, cap, safety, seconds=None):
+    """Open the game and wait until its window is there and in front. False = nothing came. It normally takes 3 to 9
+    seconds, so the first try does not wait long; the later ones do, Roblox may be updating itself."""
+    seconds = seconds or (30 if attempt == 0 else 60)
     try:
         os.startfile(LINKS[attempt % 2] % place)
     except OSError as exc:

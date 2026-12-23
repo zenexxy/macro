@@ -33,7 +33,7 @@ class Spear:
         self.steady = 0          # certain numbers in a row that fit together
         self.close_at = None     # since when we are under `near`
         self.asked = False       # we already did a backflip because of this number and the spear is still there
-        self.path = []           # for the log
+        self.path = []           # the certain readings so far
 
     def fire(self, now, distance=None):
         self.lands, self.away = now + flight(distance), False
@@ -48,6 +48,9 @@ class Spear:
         if both.seen < there:       # that number is history
             self._new()
         if s.at == now and s.good >= 2:
+            self.path.append(s.n)
+            if not self._real():
+                return both
             if self.known is not None:
                 passed = now - self.known[0]
                 self.steady = self.steady + 1 if abs(s.n - self.known[1]) < 20 + FASTEST * passed else 0
@@ -55,8 +58,13 @@ class Spear:
             else:
                 self.speed = falling
             self.known = now, s.n
-            self.path.append(s.n)
         return both
+
+    def _real(self):
+        """A real number starts bigger and gets smaller while we come closer. The fire of the spear that just left can
+        look like a tiny one that stands still ("3 3 3 3", 10 of 17 missions on 2026-12-23): then the backflip came far
+        too early, we thought we were 170 above the ground instead of 1200, and the next skills did nothing."""
+        return max(self.path) >= self.near + 10 or self.path[0] - self.path[-1] >= 10
 
     @property
     def n(self):

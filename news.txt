@@ -1,1 +1,1 @@
-New way to gather the titans: 2 boosts to the left, a turn of 75 degrees to the right, 1 boost.
+Finds the last titans much more often, opens Roblox again right away after a restart, and no longer wastes the first spear.
