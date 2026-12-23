@@ -21,11 +21,11 @@
         "hooks": false,
         "compass": "compass_outskirts.png",
         "gather_route": [
-          10,
-          10,
-          10,
-          10,
-          10
+          -25,
+          30,
+          45,
+          -15,
+          -45
         ],
         "hunt_boost_degrees": 25,
         "hunt_near_boost_degrees": 5,
@@ -528,13 +528,13 @@
     "hook_distance": 280,
     "hook_comment": "In the open the hooks need something to hold on to: while flying to a titan far away it looks at the ground about this far ahead.",
     "gather_route": [
-      10,
-      10,
-      10,
-      10,
-      10
+      -25,
+      30,
+      45,
+      -15,
+      -45
     ],
-    "gather_route_comment": "One number per boost (double Space): its direction in degrees from the way you look when the mission starts, + = right, - = left, 0 = straight ahead. Outskirts: five boosts, 10 degrees to the right, where more titans stand.",
+    "gather_route_comment": "One number per boost (double Space): its direction in degrees from the way you look when the mission starts, + = right, - = left, 0 = straight ahead. Outskirts: five boosts, to the left, across to the right and back to the middle.",
     "titan_near_degrees": 38,
     "titan_walk_degrees": 55,
     "titan_first_seconds": 10,

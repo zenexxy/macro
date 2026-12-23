@@ -1228,8 +1228,8 @@ class Combat:
 
     def _route(self, frame, g, now):
         """gather_route = the direction of every boost, in degrees from the way we looked at the start of the
-        mission. On Outskirts five boosts a little to the right, where more titans stand: they follow from about 500 away
-        and run half as fast as we fly, so what counts is how much of the map we pass. The camera stays boost_degrees up
+        mission. On Outskirts five boosts to the left, across to the right and back to the middle (the player, 2026-12-23).
+        Titans follow from about 500 away and run half as fast as we fly, so what counts is how much of the map we pass. The camera stays boost_degrees up
         (from level_boosts_from on less) and W stays held. No hooks: from up here they only catch the ground or a tree and
         pull us down."""
         route, since = self.c["gather_route"], now - self._boosted_at
