@@ -29,6 +29,7 @@ SIZE, GLYPH = 32, 64
 RARITIES = {"grey": ("Common", "\u2b1c", 0x9AA0AD), "green": ("Uncommon", "\U0001f7e9", 0x64BE54), "blue": ("Rare", "\U0001f7e6", 0x5268BB),
             "purple": ("Epic", "\U0001f7ea", 0x925DBD), "gold": ("Legendary", "\U0001f7e7", 0xE0A526), "red": ("Mythic", "\U0001f7e5", 0xE03131)}
 ORDER = list(RARITIES)
+TOO_BIG = "the file is too big for Discord"
 
 
 # -- the link ----------------------------------------------------------------
@@ -217,14 +218,14 @@ def message(run, found, facts):
         "image": {"url": "attachment://rewards.jpg"}}]}
 
 
-def send(url, payload, picture=None):
-    """None = sent, else in a few words why not (never with the link in it)."""
+def send(url, payload, file=None, name="rewards.jpg", kind="image/jpeg", timeout=20):
+    """None = sent, else in a few words why not (never with the link in it). timeout: seconds for the whole upload."""
     if not LINK.fullmatch(url):
         return "the link is not a Discord webhook"
     edge = uuid.uuid4().hex
     parts = [(b'name="payload_json"\r\nContent-Type: application/json', json.dumps(payload).encode())]
-    if picture is not None:
-        parts.append((b'name="files[0]"; filename="rewards.jpg"\r\nContent-Type: image/jpeg', picture))
+    if file is not None:
+        parts.append((f'name="files[0]"; filename="{name}"\r\nContent-Type: {kind}'.encode(), file))
     body = b"".join(b"--%s\r\nContent-Disposition: form-data; %s\r\n\r\n%s\r\n" % (edge.encode(), head, data) for head, data in parts)
     body += b"--%s--\r\n" % edge.encode()
     why = "no answer"
@@ -232,11 +233,13 @@ def send(url, payload, picture=None):
         request = urllib.request.Request(url, data=body, headers={
             "Content-Type": f"multipart/form-data; boundary={edge}", "User-Agent": "DiscordBot (aotr-macro, 1.0)"})
         try:
-            urllib.request.urlopen(request, timeout=20).close()
+            urllib.request.urlopen(request, timeout=timeout).close()
             return None
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403, 404):
                 return "Discord does not know this webhook (any more)"
+            if exc.code == 413:
+                return TOO_BIG
             why = f"Discord said {exc.code}"
             if exc.code == 429:
                 try:

@@ -31,7 +31,7 @@ except ImportError as exc:  # pyw has no console: say it in a box
                          "py -m pip install -r requirements.txt")
     sys.exit(1)
 
-from aotr import capture, config, log, rewards, update, vision  # noqa: E402
+from aotr import capture, config, log, rewards, sendlogs, update, vision  # noqa: E402
 from aotr.menu import DIFFICULTIES  # noqa: E402
 
 IS_WINDOWS = sys.platform == "win32"
@@ -265,6 +265,10 @@ class App:
         row.pack(anchor="e", pady=4)
         ttk.Button(row, text="Test", command=self.test_webhook).pack(side="left", padx=(0, 6))
         ttk.Button(row, text="Save", command=self.save_settings).pack(side="left")
+        logs = panel(hook)
+        ttk.Label(logs, text="Send the logs of the last runs as one file", style="Panel.TLabel").pack(side="left")
+        self.logs_btn = ttk.Button(logs, text="Send logs", command=self.send_logs)
+        self.logs_btn.pack(side="right")
 
         # -- Settings
         runs = panel(sett, (8, 4))
@@ -601,6 +605,23 @@ class App:
             why = rewards.send(url, {"username": "AOTR Macro", "content": "The webhook works. Your rewards will show up here."})
             self.logq.put(f"~\x00Webhook not sent: {why}" if why else "\x00Webhook works")
         threading.Thread(target=job, daemon=True).start()
+
+    def send_logs(self):
+        """The newest logs and pictures as one file to the webhook, also while the macro runs."""
+        if not self.webhook_var.get().strip():
+            self.say("Paste a webhook link first", "warn")
+            return
+        if not self.save_settings(quiet=True):
+            return
+        self.logs_btn.configure(state="disabled")
+        self.say("Sending the logs...")
+        about = f"Screen {self.root.winfo_screenwidth()}x{self.root.winfo_screenheight()}"
+
+        def done(result, problem):
+            what, problem = result or (None, problem)
+            self.logs_btn.configure(state="normal")
+            self.say(f"Logs not sent: {problem}" if problem else f"Logs sent: {what}", "warn" if problem else "")
+        self._in_background(lambda: sendlogs.send(about), done)
 
     def calibrate(self):
         """Measure the mouse sensitivity in game and save it (combat.mouse_units_per_pixel)."""

@@ -1,1 +1,1 @@
-Finds the straight line on PCs where the game draws other clouds too.
+Webhook > Send logs: sends the newest logs and pictures as one file to your Discord.
