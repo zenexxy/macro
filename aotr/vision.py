@@ -574,6 +574,26 @@ def heap_below(frame, cfg):
     return best and best[1]
 
 
+def skin_below(frame):
+    """Camera steeply down: is there anything with the reddish skin of a titan, even only one of them? Finds the small pale
+    ones that heap_below misses, while brown paths and grass are not red enough. An explosion counts too, somebody can be
+    in it. For the question whether surely nobody is there (133 pictures: 3 titans missed instead of 12)."""
+    H, W = frame.shape[:2]
+    small = cv2.resize(frame, (W // 4, H // 4), interpolation=cv2.INTER_AREA)
+    h, w = small.shape[:2]
+    top = int(.1 * h)
+    lab = cv2.cvtColor(small[top:int(.76 * h)], cv2.COLOR_BGR2LAB).astype(np.int16)
+    red, warm = (lab[..., i] - int(np.median(lab[::3, ::3, i])) for i in (1, 2))
+    mask = cv2.morphologyEx(((red >= 3) & (red + warm >= 8)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    n, _, st, cen = cv2.connectedComponentsWithStats(mask)
+    for i in range(1, n):
+        cx, cy = cen[i][0] / w, (cen[i][1] + top) / h
+        if st[i][4] >= .0012 * w * h and .1 < cx < .8 and not (.43 < cx < .53 and .56 < cy < .74):   # our own back
+            return True
+    return False
+
+
 def _clumps(m, e, body, H, W):
     """Titans in a heap share one outer line, and inside it are more lines (arms, legs, glowing cracks), so
     looking for clean enclosed areas misses them. Here: everything inside the OUTER line counts as one."""

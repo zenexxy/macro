@@ -105,6 +105,7 @@ class Combat:
         self._range = self.c.get("spear_max_distance", 300)  # fire only when the number is at most this
         self._gather = None         # gathering: {stage, leg, flown, ...}, see _gather_on()
         self._gathered = False      # done for this mission
+        self._gathered_at = -99.0
         self._full_since = None     # since when the shift bar is full
         self._shifting = None       # when we pressed shift; hands off until the titan stands there
         self._shift_started = False # the slot went on cooldown: the transformation really began
@@ -132,6 +133,10 @@ class Combat:
         self._below_at = -99.0      # after the titan form: when we last saw a titan below us (or had no time to look yet)
         self._below_seen = -99.0    # the same, but really seen
         self._below_look = -99.0
+        self._below_none = 0        # clear pictures in a row with nobody below us
+        self._grown = 0.0, 0.0      # shift bar: as full as it was so far, and the last reading
+        self._fetched = 0           # how often we went for more titans before the titan form
+        self._hit_at = None         # when it last grew: something was hit. None = nothing yet
         self._gas_gone = None       # since when the gas bar is empty
         self._gas_told = False
         self._gas = 1.0
@@ -728,6 +733,7 @@ class Combat:
         On open maps: see _keep_pressing_shift."""
         now, bar = time.monotonic(), hud["shift"] or 0
         self._shift_due = False
+        self._watch_bar(now, bar)
         flying = self.c.get("hover", False) and self._gathered
         if self._gate and self.phase == "DEFEND" and not self._shifted and self._hq_at is None:
             self._hq_at, self._spot = now, [0.0, 0.0]
@@ -1061,7 +1067,92 @@ class Combat:
     def _last_ones(self):
         """On the gear after the titan form: only a few titans are left, and they may stand anywhere. In Shiganshina all of
         the first part has to be killed on the gear, so there it is always like that."""
-        return (self._shifted or self._gate and self._gathered) and self.c.get("hunt", True) and self.kills.left != 0
+        return (self._shifted or self._gate and self._gathered or self._fetching()) and self.c.get("hunt", True) and self.kills.left != 0
+
+    def _watch_bar(self, now, bar):
+        """Before the titan form: when did the shift bar grow the last time? Every hit fills it a little. One odd reading
+        does not count, so it has to stand there twice."""
+        most, last = self._grown
+        if min(bar, last) > most + .015:
+            most, self._hit_at = min(bar, last), now
+        self._grown = most, bar
+
+    def _fetching(self):
+        """Before the titan form, and nothing was hit for fetch_quiet_seconds: perhaps nobody is left below us although the
+        bar is not full (2026-12-23 15:50: 16 killed, 73 %, then two skills and two spears on the empty ground). So look
+        first, and when nobody is there go to the next titans. Only once the first ones had time to come."""
+        now = time.monotonic()
+        return self.c.get("fetch_more", False) and self._gathered and self._hit_at is not None and not self._gate \
+            and not self._shifted and self._shifting is None and not self._shift_due and self._gas > self.c.get("hunt_gas", .12) \
+            and now - self._hit_at > self.c.get("fetch_quiet_seconds", 1.2) \
+            and self._fetched < self.c.get("fetch_times", 3) and (self._fetched or now - self._gathered_at > self.c.get("fetch_after_seconds", 12))
+
+    def _fetch(self, frame, now):
+        """The way to them: high enough look around once, then boost to the side with the most titans (twice when
+        they are far away) and end it like the gathering at the start, camera down and backflips, so that they come
+        together below us. None = not now."""
+        h, up = self._hunt, now - max(self._flipped_at, self._boosted_at)
+        level = math.radians(self.c.get("hunt_degrees", 12))
+        if h is None:
+            if self._beat is not None or self._shift_due or self._below_none < 3 or now < self._hunt_again:
+                return None
+            if up > 1.6 and not (self._confirmed(now) and self._up.at(1.3) > 130):
+                return None     # too low to look around: after the next backflip
+            self.log.info("nobody left below us and the shift bar only at %.0f %% -> looking for more titans", 100 * self._grown[0])
+            log.save_frame(frame, "fetch", ext="jpg", keep=40)
+            self._stop_moving()
+            self._let_go_hooks()
+            self._hunt = dict(since=now, seen=[], views=0, boosts=0, most=0, turns=0, best=None)
+            self._look_at_pitch(level)
+            self.safety.sleep(.15)
+            return "hunt"
+        if self._shift_due:     # the last ones filled it after all
+            return self._end_hunt(now, 0)
+        if not h["most"]:
+            f = focal(frame.shape[0])
+            titans = [t for t in vision.find_titans(frame, self.cfg)
+                      if not (.4 < t.cx < .6 and .44 < t.cy or .43 < t.cx < .57 and .38 < t.cy and t.box[3] < .1)]   # our own back
+            h["seen"] += [(*self._direction(t.cx, t.cy, f), vision.volume(t, titans)) for t in titans]
+            # far ones are too small for the outline finder, but some have the white diamond over them
+            h["seen"] += [(*self._direction(x, y, f), 1.0) for x, y in vision.titan_marks(frame)
+                          if all(abs(x - t.cx) > .03 or not -.02 < t.cy - y < .08 for t in titans)]
+            h["views"] += 1
+            if h["views"] < 4 and up < 3:
+                self._turn(math.radians(90), 0)
+                self.safety.sleep(.15)
+                return "hunt"
+            off = lambda t, yaw: abs(math.degrees(math.atan2(math.sin(t[0] - yaw), math.cos(t[0] - yaw))))
+            count = lambda yaw: sum(t[2] * (1 if off(t, yaw) < 25 else .5) for t in h["seen"] if off(t, yaw) < 50)
+            if h["seen"]:
+                to = max(h["seen"], key=lambda t: count(t[0]))
+                down = max(math.degrees(t[1]) for t in h["seen"] if off(t, to[0]) < 25)
+                h["most"] = 1 if down > self.c.get("hunt_close_degrees", 20) else self.c.get("fetch_boosts", 3)
+                self._turn_to(to[0])
+                self.log.info("  most of them, about %.0f, are %.0f degrees to the right of the way we started, the nearest %.0f down",
+                              count(to[0]), math.degrees(math.atan2(math.sin(to[0]), math.cos(to[0]))), down)
+            else:
+                h["most"] = self.c.get("fetch_boosts", 3)       # most of them stand on the right side of the map
+                self._turn_to(math.radians((60, -90, 180)[self._fetched % 3]))
+                self.log.info("  nobody to be seen from here -> to the %s", ("right", "left", "back")[self._fetched % 3])
+        since = now - self._boosted_at
+        if h["boosts"] < h["most"]:
+            if not h["boosts"] or since > self.c.get("boost_every_seconds", 2.5) and self._gas_ok or since > 5:
+                h["boosts"] += 1
+                return self._boost("  boost %d of %d to them" % (h["boosts"], h["most"]), self.c.get("hunt_boost_degrees", 25))
+        elif since > self.c.get("after_last_boost_seconds", 1.0):
+            self._fetched += 1
+            self._hunt, self._hunt_again, self._below_none = None, now + self.c.get("fetch_wait_seconds", 8), 0
+            self._up.clear()
+            self._spear.clear()
+            self._stop_moving()
+            self._look_at_pitch(UP_LIMIT)
+            self._idle = self._empty = 0
+            if self._full_since is None:    # else 1 is being pressed already, that needs the fight
+                self._gathered, self._gather = False, dict(stage="flips", flips=0, boosts=h["boosts"], since=h["since"], since_flips=now)
+            return "gather"
+        self._walk()
+        self.safety.sleep(.03)
+        return "hunt"
 
     def _look_below(self, frame, now):
         """After the titan form: is there anybody below us at all? Looked at a few times a second, straight down."""
@@ -1070,9 +1161,11 @@ class Combat:
         self._below_look = now
         if vision.heap_below(frame, self.cfg) is not None or any(
                 .2 < t.cx < .8 and t.box[3] >= (.07 if .43 < t.cx < .57 and .45 < t.cy < .65 else .03)  # .07: our own back
-                for t in vision.find_titans(frame, self.cfg)):
+                for t in vision.find_titans(frame, self.cfg)) or not self._shifted and not self._gate and vision.skin_below(frame):
             self._below_at = self._below_seen = now
-            self._near_rounds = 0
+            self._near_rounds = self._below_none = 0
+        elif self._confirmed(now) and self._up.h < self.c.get("fetch_look_height", 330):
+            self._below_none += 1       # from higher up a small heap is too pale to be sure (4 pictures from 400 and more)
 
     def _nobody_below(self, now, seconds):
         return self._last_ones() and now - self._below_at > seconds
@@ -1210,7 +1303,7 @@ class Combat:
     def _end_gather(self, why):
         self.log.info("gathering done after %.0f s: %s", time.monotonic() - self._gather["since"], why)
         self._gather, self._gathered, self._lock = None, True, None
-        self._below_at = time.monotonic()
+        self._below_at = self._gathered_at = time.monotonic()
         self._spot = [0.0, 0.0]
         return "gather"
 
@@ -1406,9 +1499,15 @@ class Combat:
         if did:
             return did
         if self._last_ones():
-            self._look_below(frame, now)
-        if self._hunt or self._hunt_due(now):
-            did = self._fly_to_the_last(frame, now)
+            if self._beat is not None and self._fetching():
+                self._below_at, self._below_none = now, 0   # its timing counts, so look after the backflip
+            else:
+                self._look_below(frame, now)
+        else:
+            self._below_at, self._below_none = now, 0
+        fetch = not self._shifted and not self._gate
+        if fetch and (self._hunt or self._fetching()) or not fetch and (self._hunt or self._hunt_due(now)):
+            did = self._fetch(frame, now) if fetch else self._fly_to_the_last(frame, now)
             if did:
                 return did
         if self._pitch < math.radians(78):
@@ -1439,7 +1538,7 @@ class Combat:
         if now < self._quiet_until:
             self._let_go_hooks()
             return self._wait()
-        if self._nobody_below(now, 1.5):  # nothing to hit: stay in the air until they come or we look around
+        if self._nobody_below(now, 1.5) or self._fetching() and (self._below_none >= 2 or self._fetched and now - self._below_seen > 1.5):  # nothing to hit: stay in the air until they come or we look around
             self._idle = 0
             self._let_go_hooks()
             return self._wait()
