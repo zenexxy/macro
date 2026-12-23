@@ -1,1 +1,1 @@
-No more flights back for a refill: when the thunder spears are gone it stays with the titans and goes on with the skills that need none.
+The way back to the menu now comes after your number of retries, also when it rejoined or you pressed STOP in between.

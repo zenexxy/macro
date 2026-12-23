@@ -4,7 +4,7 @@ After ``max_consecutive_failures`` in a row the macro stops safely instead of gu
 import threading
 import time
 
-from . import capture, log, rejoin, rewards, vision
+from . import capture, log, rejoin, retries, rewards, vision
 from .combat import Combat
 from .inputs import RobloxNotInFront
 from .menu import Menu
@@ -44,7 +44,7 @@ class Runner:
         self._reloading = None      # RETRY was pressed: when. Until the new mission is there only its HUD matters
         self._counted_end = None
         self._retry = {"clicks": 0, "at": -99.0, "starting": False}
-        self.retries = 0            # RETRYs since we were last in the menu
+        self.retries = retries.load()   # RETRYs since the last LEAVE. A rejoin in between does not count as one
         self.offline = Offline(cfg, reader)
         self.menu = Menu(cfg, inp, safety, reader, self.offline)
         self._menu_tries = 0
@@ -135,6 +135,8 @@ class Runner:
             if not getattr(self, "_told_waiting", False):
                 self.log.info("waiting - set up the mission and press Start; the macro takes over in the mission")
                 self._told_waiting = True
+            if self.state != "UNKNOWN":
+                self._count_retries(0)      # you are in the menu yourself
             self.safety.progress()  # waiting for you is not a stall
             self.safety.sleep(1.0)
             return
@@ -154,6 +156,11 @@ class Runner:
         else:
             self.safety.sleep(0.3)
 
+    def _count_retries(self, n):
+        if n != self.retries:
+            self.retries = n
+            retries.save(n)
+
     def _lost(self, frame):
         """The connection is gone, whatever we were doing: rejoin, and through the menu into the same mission again."""
         self.log.warning("the connection is gone: %s", self.offline.last["text"])
@@ -172,7 +179,12 @@ class Runner:
         said = self.menu.step(frame)
         now = time.monotonic()
         if said == "done":
-            self.retries = self._menu_tries = self._joins = 0
+            self._menu_tries = self._joins = 0
+            every = self.cfg["mission"].get("menu_after_retries", 0)
+            if self.retries >= every:
+                self._count_retries(0)
+            elif self.retries:
+                self.log.info("rejoined, that does not count: %d of %d RETRYs until the menu", self.retries, every)
             self._ok()
             self._reloading = now if self.menu.started else None
             self.state_since = now
@@ -414,6 +426,7 @@ class Runner:
                 self._report_rewards(wait=True)
                 self.log.info("run %d finished: %s", self.runs, self.reader.text(frame, self.cfg["regions"]["end_panel"]))
                 self.log.info("%d RETRYs done -> back to the menu and into the same mission again", self.retries)
+                self._count_retries(0)
                 self._menu_tries = 0
                 self.menu.begin()
                 self._enter("MENU")
@@ -423,7 +436,7 @@ class Runner:
             self._reloading = now
             if not r["starting"]:
                 r["starting"] = True
-                self.retries += 1
+                self._count_retries(self.retries + 1)
                 self._ok()
                 every = self.cfg["mission"].get("menu_after_retries", 0)
                 self.log.info("RETRY pressed%s, the next mission starts in a few seconds",

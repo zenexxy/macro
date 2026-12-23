@@ -52,6 +52,7 @@ ACTIVITY = [(re.compile(p), text, level) for p, text, level in (
     (r"waiting - set up", "Waiting for a mission", ""),
     (r"the new mission is loaded -> starting run (\d+)", r"Run \1 started", ""),
     (r"mission over: run (\d+)", r"Run \1 done", ""),
+    (r"RETRY pressed \((\d+) of (\d+) until the menu\)", r"Retry \1 of \2, then back to the menu", ""),
     (r"\d+ RETRYs done", "Going back to the menu", ""),
     (r"back at the start \(died\?\)", "Died, going again", "~"),
     (r"the connection is gone", "Connection lost, rejoining", "~"),
