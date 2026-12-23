@@ -6,6 +6,7 @@
    time, so the mountains around the map tell where we look (compass.py)."""
 import json
 import math
+import time
 
 import cv2
 
@@ -13,6 +14,19 @@ from . import calibrate, compass, log
 
 REMEMBER = log.ROOT / "logs" / "camera.json"       # the last camera measurement on this PC
 LOCK_UNITS = 300   # how far the mouse moves for the shift lock test: about 19 degrees
+STILL = .012       # this share of the picture changed: the camera turned (real pictures: .004 or less when it stands still,
+                   # .018 or more when it turned by half a degree)
+
+
+def _sky(frame):
+    """The part above our character, tiny and grey: enough to see whether the camera still turns."""
+    H = frame.shape[0]
+    grey = cv2.cvtColor(frame[H // 12:H // 2:2, ::2], cv2.COLOR_BGR2GRAY)
+    return cv2.resize(grey, (320, 75), interpolation=cv2.INTER_AREA)
+
+
+def _differ(a, b):
+    return float((cv2.absdiff(a, b) > 6).mean()) > STILL
 
 
 class Start:
@@ -21,6 +35,8 @@ class Start:
         self.c = cfg["combat"]
         self.log = log.get()
         self._turned = None         # degrees that LOCK_UNITS turned us
+        self._lag = .05             # seconds until a turn of the camera is completely on the screen
+        self._locked = False        # the camera does follow the mouse
         self._remember()
 
     def _remember(self):
@@ -44,18 +60,52 @@ class Start:
         if frame is not None:
             log.save_frame(frame, "start", ext="jpg", keep=30)
 
+    # -- waiting for the picture -----------------------------------------------
+    def _catch_up(self, before=None, patience=1.5):
+        """The first picture that shows the turn just made and stands still. before = the picture before the turn, None =
+        only wait until nothing moves. Slow PCs, and every PC while a mission still loads, show a turn late. Looking
+        after a fixed .15 s they saw the old picture and turned once more: 4 to 25 degrees off the line.
+        patience = how long to wait for a turn that does not show at all."""
+        began = changed = time.monotonic()
+        first = last = None if before is None else _sky(before)
+        patience = max(patience, 2.5 * self._lag)
+        moved = began if before is None else None       # since when the turn shows
+        while True:
+            self.safety.sleep(.03)
+            frame, now = self.cap.grab(), time.monotonic()
+            if frame is None:
+                return None
+            sky = _sky(frame)
+            if last is None or _differ(last, sky):
+                changed = now
+            if moved is None and _differ(first, sky):
+                moved = now
+            last = sky
+            if moved is None:
+                if now - began > patience:
+                    return frame
+                continue
+            late = self._lag if before is None else changed - began
+            still = now - changed >= max(.07, .6 * late)
+            if still or now - moved > max(.4, 3 * late):    # or there is always something moving
+                if still and before is not None:
+                    self._lag = max(late, .7 * self._lag)
+                return frame
+
     # -- 1. shift lock ---------------------------------------------------------
-    def _follows(self):
+    def _follows(self, patience=1.0):
         """Does the camera turn with the mouse? True = shift lock is on."""
-        a = self.cap.grab()
-        self.inp.move_relative(LOCK_UNITS, 0, max_units=LOCK_UNITS)
-        self.safety.sleep(.15)
-        b = self.cap.grab()
-        self.inp.move_relative(-LOCK_UNITS, 0, max_units=LOCK_UNITS)
-        self.safety.sleep(.15)
-        if a is None or b is None or a.shape != b.shape:
-            return False
-        t = compass.turned(a, b)
+        for _ in range(3):
+            a = self._catch_up()
+            self.inp.move_relative(LOCK_UNITS, 0, max_units=LOCK_UNITS)
+            b = None if a is None else self._catch_up(a, patience)
+            self.inp.move_relative(-LOCK_UNITS, 0, max_units=LOCK_UNITS)
+            if a is None or b is None or a.shape != b.shape or not _differ(_sky(a), _sky(b)):
+                return False
+            self._catch_up(b, patience)
+            t = compass.turned(a, b)
+            if t is None or t[0] > -1.5:
+                break       # else it turned the other way: that was the end of an earlier test, shown late
         if t is not None and abs(t[0]) < 1.5:
             return False
         if t is not None and t[0] > 4:
@@ -67,10 +117,12 @@ class Start:
 
     def _shift_lock(self, fresh=False):
         """Checked before and after every press of the key, so it never gets switched off by mistake."""
-        self._turned = None
+        self._turned, self._locked = None, False
         for presses in range(5):
-            if self._follows():
+            if self._follows(1.0 if presses or not fresh else .3):  # a new mission starts with it off
                 self.log.info("shift lock is on%s", " now" if presses else "")
+                self._locked = True
+                self.log.info("the picture is %.2f s behind the mouse", self._lag)
                 return True
             if presses < 4:
                 self.log.info("shift lock is off -> switching it on")
@@ -86,8 +138,10 @@ class Start:
     def _zoom_out(self):
         notches = self.c.get("zoom_out_notches", 25)
         if notches:
+            before = self.cap.grab()
             self.inp.scroll(-notches)
-            self.safety.sleep(.3)
+            self.safety.sleep(.1)
+            self._catch_up(before, .3)
             self.log.info("zoomed out")
 
     # -- 3. mouse units per pixel ----------------------------------------------
@@ -134,15 +188,18 @@ class Start:
         return now, y * now / x
 
     def _careful(self):
-        return calibrate.measure(self.cap, self.inp, self.safety, say=lambda m: self.log.info("  %s", m), settle=.15)
+        settle = min(1.0, max(.15, 1.5 * self._lag))
+        return calibrate.measure(self.cap, self.inp, self.safety, say=lambda m: self.log.info("  %s", m), settle=settle)
 
     # -- 4. direction ----------------------------------------------------------
-    def _turn(self, right, down):
+    def _turn(self, right, down, patience=1.5):
+        """Turn and wait until it can be seen. patience = less when it may be impossible to turn any further."""
         frame = self.cap.grab()
         f = calibrate.focal(1440 if frame is None else frame.shape[0])
         x, y = self._known()
         self.inp.move_relative(math.radians(right) * f * x, math.radians(down) * f * y, max_units=3000, pause=.002)
-        self.safety.sleep(.15)
+        if frame is not None:
+            self._catch_up(frame, patience if self._locked else .3)
 
     def _face_the_map(self, fresh):
         """Turn until the mountains are where they should be. When they can't be recognized, look a little to both sides:
@@ -190,8 +247,8 @@ class Start:
                 if leveled or not fresh:
                     break
                 self.log.info("nothing we know -> levelling the camera")   # it may look far up or down
-                self._turn(-here, 100)
-                self._turn(0, 100)
+                self._turn(-here, 100, .5)
+                self._turn(0, 100, .5)
                 self._turn(0, -80)
                 here, leveled, sides = 0.0, True, [-25, 25, -50, 50] if name != "gate" else [10]
                 continue
@@ -207,4 +264,8 @@ class Start:
         frame = self.cap.grab()
         if frame is not None:
             log.save_frame(frame, "fail_direction", ext="jpg", keep=10)
+        best = getattr(compass.get(name), "best", None)
+        if best:
+            self.log.info("  the best guess was %.0f to the right, %.0f down (%.0f %% sure, %.0f %% more than the next one)",
+                          best[0], best[1], 100 * best[2], 100 * best[3])
         self.log.warning("the mountains don't tell which way we look -> starting straight ahead, looking again in the air")

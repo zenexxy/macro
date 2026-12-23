@@ -1,1 +1,1 @@
-The way back to the menu now comes after your number of retries, also when it rejoined or you pressed STOP in between.
+Starts straight on slower PCs too, and reads the distance to your spear much better on 1920x1080 and smaller screens.
