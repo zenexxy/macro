@@ -335,6 +335,7 @@ class Runner:
         if self._calibrate_next and vision.player_form(frame, self.cfg) == "gear":
             self._calibrate_next = False
             self.start.prepare(self._fresh)
+            self.combat.faced = self.start.faced
             return "calibrate"
         if self._too_long(frame):
             return self._restart(frame)

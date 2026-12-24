@@ -122,19 +122,28 @@ def skill_ready(frame, cfg, slot):
 
 
 # --- the distance number under the crosshair ------------------------------
-_NUMBERS = None
+_NUMBERS = {}
+
+
+def small_window():
+    """Under 1400 lines (1920x1080, laptops, 2560x1440 with the taskbar) the picture was made bigger, so the thin lines of
+    the numbers at the crosshair are soft and pale in it."""
+    return SCREEN[0] < .97 * HIGH
 
 
 def _numbers():
-    """Every number from 0 to 1299 (and N/A) drawn in the game's font, ready to compare: (bank, height, width)."""
-    global _NUMBERS
-    if _NUMBERS is None:
+    """Every number from 0 to 1299 (and N/A) drawn in the game's font, ready to compare: (bank, height, width). As soft as
+    they look on a small window, if it is one."""
+    soft = small_window()
+    if soft not in _NUMBERS:
         import os
         t = np.load(os.path.join(os.path.dirname(__file__), "crosshair_numbers.npz"))["templates"]
+        if soft:
+            t = np.stack([cv2.GaussianBlur(a.astype(np.float32), (0, 0), .8) for a in t])
         m = t.reshape(len(t), -1).astype(np.float32)
         m -= m.mean(1, keepdims=True)
-        _NUMBERS = m / np.linalg.norm(m, axis=1, keepdims=True), t.shape[1:]
-    return _NUMBERS[0], *_NUMBERS[1]
+        _NUMBERS[soft] = m / np.linalg.norm(m, axis=1, keepdims=True), t.shape[1:]
+    return _NUMBERS[soft][0], *_NUMBERS[soft][1]
 
 
 class NumberSize:
@@ -154,8 +163,12 @@ class NumberSize:
     ASIDE, BELOW = 18, 30       # on 16:9
     AROUND = 6                  # pixels: how far from the expected place to look
 
-    def __init__(self, shape=16 / 9):
+    def __init__(self, shape=16 / 9, high=HIGH):
+        """shape and high = width / height and height of the window. Whether the game puts the numbers further aside on a
+        small window (18 pixels of the screen everywhere) or not is not known yet, so there it looks at both places."""
         self.size, self.sure = 1.0, False
+        self.wider = max(0, math.ceil(self.ASIDE * HIGH / max(high, 400)) - self.ASIDE) if high < .97 * HIGH else 0
+        self.reach = self.REACH + self.wider
         narrow = max(0.0, min(2.0, (16 / 9 - shape) / (16 / 9 - 1.6)))      # 0 = 16:9, 1 = 16:10
         self.expected = self.aside, self.below = round(self.ASIDE - 2 * narrow), round(self.BELOW + 2 * narrow)
         self.placed = False         # the place is measured
@@ -167,12 +180,12 @@ class NumberSize:
 
     def piece(self, frame, size):
         """The middle of the picture, with the numbers as big as the saved ones."""
-        n, r = 2 * self.REACH, int(self.REACH * size + .5)
+        n, r = 2 * self.reach, int(self.reach * size + .5)
         y, x = frame.shape[0] // 2, frame.shape[1] // 2
         if min(y, x) < r:
             return None
         part = frame[y - r:y + r, x - r:x + r]
-        return part if r == self.REACH else cv2.resize(part, (n, n), interpolation=cv2.INTER_AREA if size > 1 else cv2.INTER_LINEAR)
+        return part if r == self.reach else cv2.resize(part, (n, n), interpolation=cv2.INTER_AREA if size > 1 else cv2.INTER_LINEAR)
 
     def _fit(self, frame, size):
         """How well a number fits at this size, wherever around the expected place it is."""
@@ -182,7 +195,7 @@ class NumberSize:
         here = _best_number(part, place=(self.aside, self.below))[1]
         if self.placed or here >= self.SURE:
             return here
-        fits = _number_places(part, *self.expected, self.AROUND)
+        fits = _number_places(part, *self.expected, self.AROUND, self.wider)
         return here if fits is None else max(here, float(fits.max()))
 
     def middle(self, frame):
@@ -217,7 +230,7 @@ class NumberSize:
         look = cv2.resize(part[..., 1], (26, 26), interpolation=cv2.INTER_AREA).astype(np.int16)
         if self._last is not None and np.abs(look - self._last).mean() < 2:
             return          # the same picture again says nothing new
-        fits = _number_places(part, *self.expected, self.AROUND)
+        fits = _number_places(part, *self.expected, self.AROUND, self.wider)
         if fits is None or fits.max() < .34:
             return
         self._last, self._sum, self._count = look, self._sum + fits, self._count + 1
@@ -232,7 +245,7 @@ class NumberSize:
                 self._forget()
             return
         near = [(abs(v - r) + abs(u - r), u, v) for v in range(max(0, y - 1), min(2 * r, y + 1) + 1)
-                for u in range(max(0, x - 1), min(2 * r, x + 1) + 1) if mean[v, u] > mean[y, x] - .01]
+                for u in range(max(0, x - 1), min(mean.shape[1] - 1, x + 1) + 1) if mean[v, u] > mean[y, x] - .01]
         _, x, y = min(near)             # as good and closer to what we expect
         self.aside, self.below = self.expected[0] + x - r, self.expected[1] + y - r
         self.placed = self._count >= 24         # until then it can still change its mind
@@ -260,27 +273,28 @@ def crosshair_distance(frame, around=None):
     return (None, 0.0) if frame is None else _best_number(frame, around)
 
 
-_SHORT = None
+_SHORT = {}
 
 
 def _short_bank():
     """The same numbers in short: 160 values each say as much as its 1152 pixels. For trying many places at once."""
-    global _SHORT
-    if _SHORT is None:
+    soft = small_window()
+    if soft not in _SHORT:
         bank = _numbers()[0]
         _, axes = np.linalg.eigh(bank.T @ bank)
         axes = axes[:, -160:].astype(np.float32)
-        _SHORT = axes, (bank @ axes).T
-    return _SHORT
+        _SHORT[soft] = axes, (bank @ axes).T
+    return _SHORT[soft]
 
 
-def _number_places(part, aside, below, around):
-    """How well any number fits right of the crosshair, for each place up to `around` pixels from (aside, below)."""
+def _number_places(part, aside, below, around, wider=0):
+    """How well any number fits right of the crosshair, for each place up to `around` pixels from (aside, below), and up
+    to `wider` pixels more to the right."""
     _, h, w = _numbers()
     axes, short = _short_bank()
     y0, x0 = part.shape[0] // 2 + below - h // 2 - around, part.shape[1] // 2 + aside - w // 2 - around
-    roi = part[max(0, y0):y0 + h + 2 * around, max(0, x0):x0 + w + 2 * around, 1]
-    if roi.shape != (h + 2 * around, w + 2 * around):
+    roi = part[max(0, y0):y0 + h + 2 * around, max(0, x0):x0 + w + 2 * around + wider, 1]
+    if roi.shape != (h + 2 * around, w + 2 * around + wider):
         return None
     hat = np.minimum(cv2.morphologyEx(roi, cv2.MORPH_TOPHAT, np.ones((5, 5), np.uint8)), 45).astype(np.float32)
     v = np.lib.stride_tricks.sliding_window_view(hat, (h, w)).reshape(-1, h * w)
@@ -326,6 +340,8 @@ def crosshair_fits(frame):
     H, W = frame.shape[:2]
     y0, x0 = H // 2 + NUMBER_SIZE.below - h // 2 - 6, W // 2 - w // 2 - 6
     out, far, k = [], False, np.ones((5, 5), np.uint8)
+    # on a small window the coloured one is only a third as strong. (Not less than .4, or fire looks like a number.)
+    floor, least = (12, .40) if small_window() else (40, .36)
     for side in (-NUMBER_SIZE.aside, NUMBER_SIZE.aside):
         roi = frame[y0:y0 + h + 12, x0 + side:x0 + side + w + 12]
         if roi.shape[:2] != (h + 12, w + 12):
@@ -333,8 +349,8 @@ def crosshair_fits(frame):
         b, g, r = cv2.split(roi)
         if side < 0:   # the only thing there that has more green or red than blue
             hat = np.minimum(cv2.morphologyEx(cv2.subtract(cv2.max(g, r), b), cv2.MORPH_TOPHAT, k), 60).astype(np.float32)
-            fit = (bank @ _looks(hat, h, w, 40)).max(1)
-            if fit.max() < .36:
+            fit = (bank @ _looks(hat, h, w, floor)).max(1)
+            if fit.max() < least:
                 out.append(None)
                 continue
             text = hat > .6 * hat[6:-6, 6:-6].max()

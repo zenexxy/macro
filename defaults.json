@@ -4,7 +4,7 @@
   "macros": {
     "_comment": "The macros in the dropdown of the window. Choosing one copies its settings into mission and combat below; what you change in the window is remembered per macro.",
     "Outskirts Skirmish": {
-      "about": "5 boosts to the left, a little to the right and back to the middle, 2 double backflips, then: spear or skill, hold the grapple until the spear number is under 30 or gone, backflip, repeat. Camera always straight down.",
+      "about": "5 boosts, ending a little left of the middle, 2 double backflips, then: spear or skill, hold the grapple until the spear number is under 30 or gone, backflip, repeat. Camera always straight down.",
       "mission": {
         "map": "OUTSKIRTS",
         "mode": "SKIRMISH",
@@ -24,8 +24,8 @@
           -25,
           -15,
           45,
-          15,
-          -15
+          5,
+          -25
         ],
         "hunt_boost_degrees": 25,
         "hunt_near_boost_degrees": 5,
@@ -531,10 +531,10 @@
       -25,
       -15,
       45,
-      15,
-      -15
+      5,
+      -25
     ],
-    "gather_route_comment": "One number per boost (double Space): its direction in degrees from the way you look when the mission starts, + = right, - = left, 0 = straight ahead. Outskirts: five boosts, to the left, a little to the right and back to the middle.",
+    "gather_route_comment": "One number per boost (double Space): its direction in degrees from the way you look when the mission starts, + = right, - = left, 0 = straight ahead. Outskirts: five boosts, to the left, back to the right and to the left again, ending a little left of the middle.",
     "titan_near_degrees": 38,
     "titan_walk_degrees": 55,
     "titan_first_seconds": 10,

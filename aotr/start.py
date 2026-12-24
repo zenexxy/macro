@@ -26,6 +26,7 @@ class Start:
         self.c = cfg["combat"]
         self.log = log.get()
         self._turned = None         # degrees that LOCK_UNITS turned us
+        self.faced = False          # the mountains told which way we look, before the first boost
         self._sure = False          # the known value comes from two tests on this PC that said the same
         self._remember()
 
@@ -43,6 +44,7 @@ class Start:
 
     def prepare(self, fresh):
         """fresh = a new mission has just been loaded, so we stand on the start platform."""
+        self.faced = False
         self._locked = self._shift_lock(fresh)
         self._zoom_out()
         self._measure()
@@ -214,6 +216,7 @@ class Start:
                 if certain or there is not None and abs(target - there) < 2.5:  # not so clear, but twice the same
                     there, sure = target, True
                     if abs(right - want) < 1 and abs(down) < 1:
+                        self.faced = True
                         self.log.info("looking the right way (%.1f degrees off, %.0f %% sure)", right - want, 100 * score)
                         return
                     self.log.info("we look %.0f degrees too far to the %s and %.0f too far %s -> turning back",
@@ -232,6 +235,7 @@ class Start:
             if sure:    # recognized before, only from here something is in the way
                 if abs(there - here) > .1:
                     self._turn(there - here, 0)
+                self.faced = True
                 self.log.info("looking the right way (as far as we turned)")
                 return
             there = None

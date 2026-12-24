@@ -121,7 +121,10 @@ class WindowCapture:
         shot = self._sct.grab({"left": x + w // 2 - width // 2, "top": y + h // 2 - height // 2,
                                "width": width, "height": height})
         piece = cv2.cvtColor(np.asarray(shot), cv2.COLOR_BGRA2BGR)
-        return piece if h == HIGH else cv2.resize(piece, size, interpolation=cv2.INTER_LINEAR if h < 1.3 * HIGH else cv2.INTER_AREA)
+        if h == HIGH:
+            return piece
+        return cv2.resize(piece, size, interpolation=cv2.INTER_CUBIC if h < .97 * HIGH else        # keeps the numbers sharper
+                          cv2.INTER_LINEAR if h < 1.3 * HIGH else cv2.INTER_AREA)
 
     def speeds(self, pictures=10):
         """How many pieces of the middle a second we get, the way mss does it and without CAPTUREBLT (which waits for

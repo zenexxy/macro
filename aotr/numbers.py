@@ -11,6 +11,7 @@ from . import vision
 
 FASTEST = 520.0   # how much a number can change in a second
 TRUST = 28.0      # how strongly a picture counts
+SMALL = 50.0      # the same on a small window: the soft numbers look more alike, so a small difference says more
 SURELY = 4        # pictures in a row with the coloured number until we believe that it is there
 BEHIND = 173.0    # a spear pops this far away from us: the white number is that much bigger than the coloured one
 
@@ -38,7 +39,8 @@ class Number:
         """fits = for each number how well the picture fits it."""
         self.fly(now)
         self.at = now
-        p = self.chance * np.exp(TRUST * (fits - fits.max()))
+        trust = SMALL if vision.small_window() else TRUST
+        p = self.chance * np.exp(trust * (fits - fits.max()))
         self.chance = p / p.sum()
         i = int(self.chance.argmax())
         self.n, self.sure = float(i), float(self.chance[max(0, i - 12):i + 13].sum())

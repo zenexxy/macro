@@ -146,6 +146,7 @@ class Combat:
         self._blank_due = False     # what has to be done after a pause without bars is still to do
         self._back_at = None        # the bars came back after a long pause: cutscene over, or we died
         self.respawned = False      # it was that: the runner prepares the start once more
+        self.faced = False          # the mountains showed the right direction before the first boost (set by the runner)
         self.kills.reset()
         self._explore = None        # nothing in sight: flying to another part of the map until then
         self._explored = 0
@@ -1321,10 +1322,10 @@ class Combat:
 
     def _route(self, frame, g, now):
         """gather_route = the direction of every boost, in degrees from the way we looked at the start of the
-        mission. On Outskirts five boosts to the left, a little to the right and back to the middle (the player, 2026-12-23).
-        Titans follow from about 500 away and run half as fast as we fly, so what counts is how much of the map we pass. The
-        camera stays route_degrees up (from level_boosts_from on less) and W stays held. No hooks: from up here they only catch the ground or a tree and
-        pull us down."""
+        mission. On Outskirts five boosts: to the left, back to the right and to the left again, so that we end a little
+        left of the middle (the player, 2026-12-23). Titans follow from about 500 away and run half as fast as we fly, so
+        what counts is how much of the map we pass. The camera stays route_degrees up (from level_boosts_from on less) and
+        W stays held. No hooks: from up here they only catch the ground or a tree and pull us down."""
         route, since = self.c["gather_route"], now - self._boosted_at
         every = self.c.get("boost_every_seconds", 2.5)
         if self._gate:
@@ -1450,8 +1451,15 @@ class Combat:
         seen = compass.get(name).look_up(frame, -math.degrees(self._pitch)) if name else None
         if seen is None:
             return
-        g["down"] = g.get("down", 0) + 1 if seen[3] else 0
         off = seen[0] - self.c.get("start_degrees", 0) - math.degrees(self._yaw), seen[1] - math.degrees(self._pitch)
+        # To the left and higher up, the clouds can look like another part of the sky (2026-12-23 19:41: "67 degrees too far
+        # to the right, 61 % sure", and the rest of the route went that far to the left). When the start was seen to be
+        # right we can't be that wrong, and otherwise not more than the game turns us at the start (seen: 32 left to 54 right).
+        if abs(off[0]) > 15 if self.faced else not -45 < off[0] < 62:
+            self.log.info("  in the air: that can't be (%.0f degrees to the %s, %.0f %% sure) -> flying on as planned",
+                          abs(off[0]), "right" if off[0] > 0 else "left", 100 * seen[2])
+            return
+        g["down"] = g.get("down", 0) + 1 if seen[3] else 0
         if abs(off[0]) > 8 and seen[2] < .6 and abs(self._yaw) > .1:
             return      # to the side the panorama has less to compare with: no big turn there because of a weak look
         if max(abs(off[0]), abs(off[1])) > 1.5:
