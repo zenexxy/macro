@@ -1138,7 +1138,7 @@ class Combat:
         if h["boosts"] < h["most"]:
             if not h["boosts"] or since > self.c.get("boost_every_seconds", 2.5) and self._gas_ok or since > 5:
                 h["boosts"] += 1
-                return self._boost("  boost %d of %d to them" % (h["boosts"], h["most"]), self.c.get("hunt_boost_degrees", 25))
+                return self._boost("  boost %d of %d to them" % (h["boosts"], h["most"]), self.c.get("route_degrees") or self.c.get("hunt_boost_degrees", 25))
         elif since > self.c.get("after_last_boost_seconds", 1.0):
             self._fetched += 1
             self._hunt, self._hunt_again, self._below_none = None, now + self.c.get("fetch_wait_seconds", 8), 0
@@ -1321,9 +1321,9 @@ class Combat:
 
     def _route(self, frame, g, now):
         """gather_route = the direction of every boost, in degrees from the way we looked at the start of the
-        mission. On Outskirts five boosts to the left, across to the right and back to the middle (the player, 2026-12-23).
-        Titans follow from about 500 away and run half as fast as we fly, so what counts is how much of the map we pass. The camera stays boost_degrees up
-        (from level_boosts_from on less) and W stays held. No hooks: from up here they only catch the ground or a tree and
+        mission. On Outskirts five boosts to the left, a little to the right and back to the middle (the player, 2026-12-23).
+        Titans follow from about 500 away and run half as fast as we fly, so what counts is how much of the map we pass. The
+        camera stays route_degrees up (from level_boosts_from on less) and W stays held. No hooks: from up here they only catch the ground or a tree and
         pull us down."""
         route, since = self.c["gather_route"], now - self._boosted_at
         every = self.c.get("boost_every_seconds", 2.5)
@@ -1352,13 +1352,14 @@ class Combat:
             self._turn_to(g.get("side", math.radians(route[min(g["boosts"], len(route) - 1)])))
             up = self._over_the_wall(g) if self._gate else self.c.get("low_boost_degrees", 45) if low else None
             g["boosts"] += 1
-            if up is None and g["boosts"] >= self.c.get("level_boosts_from", 5):    # high enough: the fight starts from the same height as ever
-                up = min(self.c.get("level_boost_degrees", 14), self.c.get("boost_degrees", 16))
+            usual = self.c.get("route_degrees") or self.c.get("boost_degrees", 16)
+            if up is None and g["boosts"] >= self.c.get("level_boosts_from", 5):    # high enough
+                up = min(self.c.get("level_boost_degrees", 14), usual)
             log.save_frame(frame, "boost%d" % g["boosts"], ext="jpg", keep=40)
             side = round(math.degrees(self._yaw))
             return self._boost("boost %d of %d%s%s" % (g["boosts"], len(route), " (low over the ground: steeper)" if low else
                                                        "" if up is None else ", %.0f degrees up" % up,
-                                                       ", %d degrees to the %s" % (abs(side), "right" if side > 0 else "left") if side else ""), up)
+                                                       ", %d degrees to the %s" % (abs(side), "right" if side > 0 else "left") if side else ""), usual if up is None else up)
         self._walk()
         self.safety.sleep(0.03)
         return "gather"

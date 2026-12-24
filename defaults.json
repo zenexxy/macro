@@ -4,7 +4,7 @@
   "macros": {
     "_comment": "The macros in the dropdown of the window. Choosing one copies its settings into mission and combat below; what you change in the window is remembered per macro.",
     "Outskirts Skirmish": {
-      "about": "4 boosts straight ahead, 2 double backflips, then: spear or skill, hold the grapple until the spear number is under 30 or gone, backflip, repeat. Camera always straight down.",
+      "about": "5 boosts to the left, a little to the right and back to the middle, 2 double backflips, then: spear or skill, hold the grapple until the spear number is under 30 or gone, backflip, repeat. Camera always straight down.",
       "mission": {
         "map": "OUTSKIRTS",
         "mode": "SKIRMISH",
@@ -22,10 +22,10 @@
         "compass": "compass_outskirts.png",
         "gather_route": [
           -25,
-          30,
-          45,
           -15,
-          -45
+          45,
+          15,
+          -15
         ],
         "hunt_boost_degrees": 25,
         "hunt_near_boost_degrees": 5,
@@ -529,12 +529,12 @@
     "hook_comment": "In the open the hooks need something to hold on to: while flying to a titan far away it looks at the ground about this far ahead.",
     "gather_route": [
       -25,
-      30,
-      45,
       -15,
-      -45
+      45,
+      15,
+      -15
     ],
-    "gather_route_comment": "One number per boost (double Space): its direction in degrees from the way you look when the mission starts, + = right, - = left, 0 = straight ahead. Outskirts: five boosts, to the left, across to the right and back to the middle.",
+    "gather_route_comment": "One number per boost (double Space): its direction in degrees from the way you look when the mission starts, + = right, - = left, 0 = straight ahead. Outskirts: five boosts, to the left, a little to the right and back to the middle.",
     "titan_near_degrees": 38,
     "titan_walk_degrees": 55,
     "titan_first_seconds": 10,
@@ -566,12 +566,13 @@
     "close_skill_height": 125,
     "skill_busy_seconds": 1.2,
     "boost_every_seconds": 2.2,
+    "route_degrees": 18,
     "boost_degrees": 25,
     "low_boost_degrees": 45,
     "level_boosts_from": 4,
     "level_boost_degrees": 14,
     "boost_hold_seconds": 1.0,
-    "boost_comment": "boost_degrees = how far the camera looks up during the boosts, low_boost_degrees = the same when we are low over the ground. From boost number level_boosts_from on level_boost_degrees, which keeps the height (3 boosts at 25 degrees end about 900 high). boost_hold_seconds = how long it keeps looking up after a boost off the ground in the fight, before it looks down again. gather_flips = double backflips after the last boost.",
+    "boost_comment": "route_degrees = how far the camera looks up during the boosts of the route (and to more titans; from the 4th boost on less, see below), boost_degrees = the same for boosts in the fight, low_boost_degrees = the same when we are low over the ground. From boost number level_boosts_from on level_boost_degrees, which keeps the height. boost_hold_seconds = how long it keeps looking up after a boost off the ground in the fight, before it looks down again. gather_flips = double backflips after the last boost.",
     "hover": true,
     "hover_comment": "true = stay above the titans and flip up when low. false = the older way, flying from titan to titan.",
     "launch_degrees": 35,
