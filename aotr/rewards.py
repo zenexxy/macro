@@ -126,10 +126,10 @@ def _digits():
 
 
 def amount(box, tesseract=None):
-    """The number at the bottom right, or None when it is not certain. Our own digits first, else Tesseract."""
-    number = _by_digits(box)
-    if number is None:      # blurred
-        number = amounts.read(box)
+    """The number at the bottom right, or None when it is not certain. Our own characters first, else Tesseract."""
+    number = amounts.read(box)
+    if number is None:
+        number = _by_digits(box)
     return _by_tesseract(box, tesseract) if number is None and tesseract is not None else number
 
 
