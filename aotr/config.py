@@ -18,6 +18,7 @@ def load(path=None):
         # saved before 1.1.7: the ranges stayed where they were when the order of the skills was changed, so skill 2 was used
         # from 346 high and skill 3 right above the ground (2026-12-22 23:47). Start with the usual ones again.
         keys["combo_ranges"] = []
+    use_route(cfg)
     return cfg
 
 
@@ -31,6 +32,22 @@ def use_macro(cfg, name):
     for section in ("mission", "combat"):
         cfg[section].update(cfg["macros"][name].get(section, {}))
     cfg["macro"] = name
+    use_route(cfg)
+
+
+def routes(cfg):
+    """The routes of the chosen macro to choose from: {name: its settings}. Empty = this macro has only one way to go."""
+    return cfg.get("macros", {}).get(cfg.get("macro"), {}).get("routes") or {}
+
+
+def use_route(cfg, name=None):
+    """Fly this route from now on, without a name the one that is chosen in the settings. What belongs to it is always taken
+    from the list of routes, so an update of a route also reaches those who chose it."""
+    known = routes(cfg)
+    if known:
+        name = name if name in known else cfg["combat"].get("route")
+        cfg["combat"]["route"] = name if name in known else next(iter(known))
+        cfg["combat"].update(known[cfg["combat"]["route"]])
 
 
 def remember_macro(cfg):
