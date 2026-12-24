@@ -207,6 +207,12 @@ def read(frame, tesseract):
 
 
 # -- the message ---------------------------------------------------------------
+def duration(seconds):
+    """5000 -> "1 h 23 min"."""
+    hours, minutes = divmod(int(seconds) // 60, 60)
+    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
+
+
 def message(run, found, facts):
     lines = []
     for r in sorted(found, key=lambda r: -ORDER.index(r["rarity"])):
@@ -216,9 +222,11 @@ def message(run, found, facts):
     best = max((r["rarity"] for r in found), key=ORDER.index, default="grey")
     top = [f"Time {facts['time']}"] if "time" in facts else []
     top += [f"Titans {facts['titans']}"] if "titans" in facts else []
+    head = ["  \u00b7  ".join(top)] if top else []
+    head += [f"Macro running for {duration(facts['running'])}"] if "running" in facts else []
     return {"username": "AOTR Macro", "allowed_mentions": {"parse": []}, "embeds": [{
         "title": f"Run {run} {'failed' if facts.get('failed') else 'done'}", "color": RARITIES[best][2],
-        "description": "  \u00b7  ".join(top) + "\n\n" + ("\n".join(lines) or "No rewards seen, look at the picture."),
+        "description": "\n".join(head) + "\n\n" + ("\n".join(lines) or "No rewards seen, look at the picture."),
         "image": {"url": "attachment://rewards.jpg"}}]}
 
 
@@ -266,18 +274,19 @@ class Rewards:
         self.log = log.get()
         self.jobs = []
 
-    def report(self, frame, run):
+    def report(self, frame, run, running):
+        """running = seconds since START."""
         url = link()
         if not url:
             return
         self.jobs = [j for j in self.jobs if j.is_alive()]
-        job = threading.Thread(target=self._job, args=(frame.copy(), run, url), daemon=True)
+        job = threading.Thread(target=self._job, args=(frame.copy(), run, url, running), daemon=True)
         self.jobs.append(job)
         job.start()
 
-    def _job(self, frame, run, url):
+    def _job(self, frame, run, url, running):
         try:
-            found, facts = read(frame, self.reader.t), stats(frame, self.reader.t)
+            found, facts = read(frame, self.reader.t), {**stats(frame, self.reader.t), "running": running}
             self.log.info("rewards of run %d: %s", run, ", ".join(
                 f"{r['name'] or 'unknown'} {r['amount']} {r['rarity']}" for r in found) or "none seen")
             jpg = cv2.imencode(".jpg", vision.crop(frame, PANEL), [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
