@@ -9,7 +9,7 @@ It only looks at the screen and presses keys and moves the mouse, the way you wo
 ## What it does on Outskirts
 
 1. It turns towards the same mountains every time, so that the route always starts in the same direction.
-2. Five boosts across the map, first to the left and then to the right, so that the titans follow.
+2. It boosts across the map so that the titans follow. You choose the route in the tab **Macro**, see below.
 3. It looks straight down and does two double backflips.
 4. It fights from above the pile: a spear or a skill, pull in, backflip, and again. When nobody is left below and the bar is not full yet, it brings more titans.
 5. When the shift bar is full enough (90 % unless you change it) it transforms and finishes the rest as the Colossal titan.
@@ -17,11 +17,20 @@ It only looks at the screen and presses keys and moves the mouse, the way you wo
 
 To use it: tab **Macro**, choose **Outskirts Skirmish**, and set up the first mission in the game with the map Outskirts and the mode Skirmish.
 
+## Routes
+
+| Route | What it does |
+| --- | --- |
+| **Left, end right** | The usual one. Five boosts: left, then across the map, ending right of the middle. |
+| **Left, end middle** | The same, but the last boost goes back to the left, so that it ends about in the middle. |
+| **Straight, 5 boosts** | Five boosts straight ahead. |
+| **Straight, 4 boosts** | Four boosts straight ahead, the shortest one. |
+
 ## Where to find it in the code
 
 | What | Where |
 | --- | --- |
-| Its settings, also the route (`gather_route`) | `defaults.json`, under `macros`, `Outskirts Skirmish` |
+| Its settings, also the routes (`routes`) | `defaults.json`, under `macros`, `Outskirts Skirmish` |
 | Finding the direction by the mountains | `aotr/compass.py`, `aotr/compass_outskirts.png`, `aotr/compass_outskirts_2.png` |
 | The boosts and the backflips | `aotr/combat.py`: `_route`, `_flips_up` |
 | Bringing more titans | `aotr/combat.py`: `_fetch` |
@@ -45,7 +54,7 @@ To use it: tab **Macro**, choose **Outskirts Skirmish**, and set up the first mi
 
 - **START** (or **F6** in the game) starts. **STOP** or **F12** stops at once and lets go of every key. It pauses by itself when Roblox is not in front.
 - **Home**: status, runs, time and a short list of what happened.
-- **Macro**: which macro, which skills in which order, from which range each skill of the combo is used (Range, right under the skill: 1 is the first skill of the combo, 2 the second, and so on), and at how much percent it transforms. **Close** goes down until it is right above the titans first (for skills that hit around you), **Medium** comes a bit closer when it is high up, **Long** uses the skill from high up too.
+- **Macro**: which macro, which route it flies to gather the titans (Outskirts Skirmish), which skills in which order, from which range each skill of the combo is used (Range, right under the skill: 1 is the first skill of the combo, 2 the second, and so on), and at how much percent it transforms. **Close** goes down until it is right above the titans first (for skills that hit around you), **Medium** comes a bit closer when it is high up, **Long** uses the skill from high up too.
 - **Webhook**: paste the link of a Discord webhook, and after every run it sends what you got. Keep that link to yourself: whoever has it can post in your channel. **Send logs** puts the settings, the newest logs and pictures of the Roblox window into one file (under 10 MB) and sends it there, so everybody in that channel can open it.
 - **Settings**: difficulty, after how many runs it stops (0 = never), at which retry it leaves to the menu instead and starts the mission again from there (rejoining, or STOP and START within 30 minutes, does not start the count over), and **updates**.
 

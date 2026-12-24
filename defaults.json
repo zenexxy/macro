@@ -4,13 +4,40 @@
   "macros": {
     "_comment": "The macros in the dropdown of the window. Choosing one copies its settings into mission and combat below; what you change in the window is remembered per macro.",
     "Outskirts Skirmish": {
-      "about": "5 boosts, ending a little left of the middle, 2 double backflips, then: spear or skill, hold the grapple until the spear number is under 30 or gone, backflip, repeat. Camera always straight down.",
+      "about": "The boosts of the chosen route, 2 double backflips, then: spear or skill, hold the grapple until the spear number is under 30 or gone, backflip, repeat. Camera always straight down.",
       "mission": {
         "map": "OUTSKIRTS",
         "mode": "SKIRMISH",
         "restart_minutes": 4
       },
+      "routes": {
+        "Left, end right": {
+          "gather_route": [-25, -15, 45, 5, 35],
+          "route_degrees": 18,
+          "level_boosts_from": 4,
+          "boost_every_seconds": 2.2
+        },
+        "Left, end middle": {
+          "gather_route": [-25, -15, 45, 5, -25],
+          "route_degrees": 18,
+          "level_boosts_from": 4,
+          "boost_every_seconds": 2.2
+        },
+        "Straight, 5 boosts": {
+          "gather_route": [0, 0, 0, 0, 0],
+          "route_degrees": 20,
+          "level_boosts_from": 99,
+          "boost_every_seconds": 2.5
+        },
+        "Straight, 4 boosts": {
+          "gather_route": [0, 0, 0, 0],
+          "route_degrees": 20,
+          "level_boosts_from": 99,
+          "boost_every_seconds": 2.5
+        }
+      },
       "combat": {
+        "route": "Left, end right",
         "shift_at_fraction": 0.9,
         "shift_when": "asap",
         "map_has_walls": false,
@@ -527,6 +554,7 @@
     "skill_ready_min_background": 11,
     "hook_distance": 280,
     "hook_comment": "In the open the hooks need something to hold on to: while flying to a titan far away it looks at the ground about this far ahead.",
+    "route": "Left, end right",
     "gather_route": [
       -25,
       -15,
@@ -534,7 +562,7 @@
       5,
       35
     ],
-    "gather_route_comment": "One number per boost (double Space): its direction in degrees from the way you look when the mission starts, + = right, - = left, 0 = straight ahead. Outskirts: five boosts, to the left, back to the right and then further to the right, ending right of the middle.",
+    "gather_route_comment": "One number per boost (double Space): its direction in degrees from the way you look when the mission starts, + = right, - = left, 0 = straight ahead. On Outskirts it comes from the route that is chosen in the window (route): to change one or to add your own, edit the list routes under macros, Outskirts Skirmish.",
     "titan_near_degrees": 38,
     "titan_walk_degrees": 55,
     "titan_first_seconds": 10,

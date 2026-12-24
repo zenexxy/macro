@@ -39,6 +39,7 @@ ACCENT, BG, PANEL, FG, MUTED = "#e0a526", "#16181d", "#20232b", "#e8e8e8", "#8b9
 GREEN, RED = "#2f9e44", "#c92a2a"
 VK_F6 = 0x75
 NO_SLOT, COMBO_LENGTH = "–", 5
+ONE_ROUTE = "Only one"      # shown when the macro has no routes to choose from
 # key in config.json -> its name in the window and the slots to choose from (1 on the gear is the transformation)
 COMBOS = {"combat_skills": ("Skill combo", "2345"), "titan_skills": ("Titan combo", "1234")}
 RANGES = ("Close", "Medium", "Long")    # from where each skill of the skill combo is used (keys.combo_ranges)
@@ -221,6 +222,11 @@ class App:
                                       values=config.macros(self.cfg), font=("Segoe UI", 11, "bold"))
         self.macro_box.grid(row=0, column=1, sticky="ew", padx=(12, 0))
         self.macro_box.bind("<<ComboboxSelected>>", self.choose_macro)
+        ttk.Label(pick, text="Route", style="Panel.TLabel").grid(row=1, column=0, sticky="w", pady=(6, 0))
+        self.route_var = tk.StringVar()
+        self.route_box = ttk.Combobox(pick, textvariable=self.route_var, state="readonly", width=26, font=("Segoe UI", 11))
+        self.route_box.grid(row=1, column=1, sticky="ew", padx=(12, 0), pady=(6, 0))
+        self.route_box.bind("<<ComboboxSelected>>", self.choose_route)
         pick.columnconfigure(1, weight=1)
 
         # combos
@@ -370,6 +376,12 @@ class App:
         self.macro_box.selection_clear()
         self.say(f"Macro: {name}")
 
+    def choose_route(self, _event=None):
+        """Another route in the dropdown: save it right away, a running macro flies it from the next mission on."""
+        self.route_box.selection_clear()
+        if self.route_var.get() != self.cfg["combat"].get("route") and self.save_settings(quiet=True):
+            self.say(f"Route: {self.route_var.get()}")
+
     def _combo(self, key):
         return [v.get() for v in self.combo_vars[key] if v.get() != NO_SLOT]
 
@@ -408,6 +420,9 @@ class App:
 
     def _load_settings(self):
         self.macro_var.set(self.cfg.get("macro", ""))
+        routes = list(config.routes(self.cfg))
+        self.route_box.configure(values=routes, state="readonly" if routes else "disabled")
+        self.route_var.set(self.cfg["combat"].get("route", "") if routes else ONE_ROUTE)
         self.shift_var.set(int(round(self.cfg["combat"]["shift_at_fraction"] * 100)))
         self.runs_var.set(int(self.cfg["mission"]["max_runs"]))
         self.menu_var.set(int(self.cfg["mission"].get("menu_after_retries", 0)))
@@ -443,6 +458,7 @@ class App:
         cfg["mission"].update(mission)
         cfg["safety"]["save_debug_frames"] = bool(self.frames_var.get())
         cfg["combat"]["gather"] = bool(self.gather_var.get())
+        config.use_route(cfg, self.route_var.get())
         for key in COMBOS:
             cfg["keys"][key] = self._combo(key)
         self._keep_ranges(cfg["keys"])
@@ -454,6 +470,7 @@ class App:
             self.runner.cfg["mission"].update(mission)
             self.runner.cfg["safety"]["save_debug_frames"] = log.PICTURES[0] = bool(self.frames_var.get())
             self.runner.cfg["combat"]["gather"] = bool(self.gather_var.get())
+            config.use_route(self.runner.cfg, self.route_var.get())
             for key in COMBOS:
                 self.runner.cfg["keys"][key] = self._combo(key)
             self._keep_ranges(self.runner.cfg["keys"])
