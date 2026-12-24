@@ -74,7 +74,7 @@
     "difficulty": "FREEDOM",
     "max_runs": 0,
     "menu_after_retries": 10,
-    "menu_after_comment": "After this many RETRYs it presses LEAVE and starts the same mission again through the menu: PLAY, MISSIONS, map, mode (OBJECTIVES), difficulty, REWARDS switch on (menu_rewards), CREATE, START. 0 = never. Modifiers are left as they are.",
+    "menu_after_comment": "10 = where it would press RETRY for the 10th time it presses LEAVE instead and starts the same mission again through the menu: PLAY, MISSIONS, map, mode (OBJECTIVES), difficulty, REWARDS switch on (menu_rewards), CREATE, START. 0 = never. Modifiers are left as they are.",
     "menu_rewards": true,
     "rejoin": true,
     "rejoin_minutes": 30,

@@ -52,8 +52,8 @@ ACTIVITY = [(re.compile(p), text, level) for p, text, level in (
     (r"waiting - set up", "Waiting for a mission", ""),
     (r"the new mission is loaded -> starting run (\d+)", r"Run \1 started", ""),
     (r"mission over: run (\d+)", r"Run \1 done", ""),
-    (r"RETRY pressed \((\d+) of (\d+) until the menu\)", r"Retry \1 of \2, then back to the menu", ""),
-    (r"\d+ RETRYs done", "Going back to the menu", ""),
+    (r"RETRY pressed \((\d+) of (\d+) until the menu\)", r"Retry \1 (at \2 it leaves to the menu)", ""),
+    (r"retry (\d+) of \d+ is due", r"Retry \1: leaving to the menu", ""),
     (r"back at the start \(died\?\)", "Died, going again", "~"),
     (r"the connection is gone", "Connection lost, rejoining", "~"),
     (r"menu: back in the game", "Connected again", ""),
@@ -278,7 +278,7 @@ class App:
         ttk.Combobox(runs, textvariable=self.difficulty_var, state="readonly", width=10,
                      values=[d.title() for d in DIFFICULTIES]).grid(row=0, column=1, sticky="w", padx=8)
         number(runs, 1, "Stop after (runs, 0 = never)", self.runs_var, 0, 10000, 10)
-        number(runs, 2, "Back to menu after (retries, 0 = never)", self.menu_var, 0, 1000, 1)
+        number(runs, 2, "Leave to menu at retry (0 = never)", self.menu_var, 0, 1000, 1)
         number(runs, 3, "Restart a mission after (minutes, 0 = never)", self.long_var, 0, 60, 1)
         save_button(sett)
         tools = panel(sett)

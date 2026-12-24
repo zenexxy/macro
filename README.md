@@ -25,7 +25,7 @@ It only looks at the screen and presses keys and moves the mouse, the way you wo
 - **Home**: status, runs, time and a short list of what happened.
 - **Macro**: which macro, which skills in which order, from which range each skill of the combo is used (Range, right under the skill: 1 is the first skill of the combo, 2 the second, and so on), and at how much percent it transforms. **Close** goes down until it is right above the titans first (for skills that hit around you), **Medium** comes a bit closer when it is high up, **Long** uses the skill from high up too.
 - **Webhook**: paste the link of a Discord webhook, and after every run it sends what you got. Keep that link to yourself: whoever has it can post in your channel. **Send logs** puts the settings, the newest logs and pictures of the Roblox window into one file (under 10 MB) and sends it there, so everybody in that channel can open it.
-- **Settings**: difficulty, after how many runs it stops (0 = never), after how many retries it goes back through the menu (rejoining, or STOP and START within 30 minutes, does not start the count over), and **updates**.
+- **Settings**: difficulty, after how many runs it stops (0 = never), at which retry it leaves to the menu instead and starts the mission again from there (rejoining, or STOP and START within 30 minutes, does not start the count over), and **updates**.
 
 When Roblox loses the connection it presses Reconnect, selects slot A and goes back into the same mission
 (another slot: `rejoin_slot` in config.json).

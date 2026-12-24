@@ -429,10 +429,11 @@ class Runner:
                 self._report_rewards(wait=True)
                 return  # that was the last one you asked for: no RETRY
             every = self.cfg["mission"].get("menu_after_retries", 0)
-            if every and self.retries >= every:
+            # at the 10th retry LEAVE instead of RETRY, not one mission later (the player, 2026-12-23: "it doesn't leave at retry 10")
+            if every and self.retries + 1 >= every:
                 self._report_rewards(wait=True)
                 self.log.info("run %d finished: %s", self.runs, self.reader.text(frame, self.cfg["regions"]["end_panel"]))
-                self.log.info("%d RETRYs done -> back to the menu and into the same mission again", self.retries)
+                self.log.info("retry %d of %d is due -> LEAVE, back to the menu and into the same mission again", min(self.retries + 1, every), every)
                 self._count_retries(0)
                 self._menu_tries = 0
                 self.menu.begin()
