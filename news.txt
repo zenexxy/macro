@@ -1,1 +1,1 @@
-Reward amounts in the Discord message are read better, with fewer question marks and wrong digits.
+Open the macro with AOTR Macro.exe, it has its own icon. AOTR Macro.bat still works.
