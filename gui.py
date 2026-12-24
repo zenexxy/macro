@@ -1,4 +1,4 @@
-"""AOTR Macro - window with Start / Stop (double-click "AOTR Macro.bat").
+"""AOTR Macro - window with Start / Stop (double-click "AOTR Macro.exe").
 
 Start (or F6 while in Roblox) runs the same farm as ``py main.py run``; Stop or F12 ends it.
 The macro still only looks at the screen and presses keys like you would.

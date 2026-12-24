@@ -1,6 +1,8 @@
 """Everything the macro learns from a screenshot: bar levels, skill cooldowns, titans, screen text."""
 import math
 import re
+import threading
+import time
 from dataclasses import dataclass, field
 
 import cv2
@@ -126,24 +128,65 @@ _NUMBERS = {}
 
 
 def small_window():
-    """Under 1400 lines (1920x1080, laptops, 2560x1440 with the taskbar) the picture was made bigger, so the thin lines of
-    the numbers at the crosshair are soft and pale in it."""
+    """Under 1400 lines (1920x1080, laptops, 2560x1440 with the taskbar) the game draws the numbers at the crosshair with
+    fewer pixels, and the picture was made bigger. So they are compared with digits made for exactly that size."""
     return SCREEN[0] < .97 * HIGH
 
 
-def _numbers():
-    """Every number from 0 to 1299 (and N/A) drawn in the game's font, ready to compare: (bank, height, width). As soft as
-    they look on a small window, if it is one."""
-    soft = small_window()
-    if soft not in _NUMBERS:
+def font_pixels(high):
+    """How big the game draws the numbers on a window this high: whole pixels, rounded down. Measured on real pictures: 15
+    at 1600 lines, 14 at 1440, 13 at 1369 (2026-12-24). So 10 at 1080, 8 at 900, 7 at 768."""
+    return max(6, int(14 * high / HIGH + .05))
+
+
+def _font():
+    if "font" not in _NUMBERS:
         import os
-        t = np.load(os.path.join(os.path.dirname(__file__), "crosshair_numbers.npz"))["templates"]
-        if soft:
-            t = np.stack([cv2.GaussianBlur(a.astype(np.float32), (0, 0), .8) for a in t])
+        with np.load(os.path.join(os.path.dirname(__file__), "crosshair_font.npz")) as z:
+            _NUMBERS["font"] = z["shapes"].astype(np.float32) / 255, [float(s) for s in z["step"]], int(z["left"]), int(z["base"]), int(z["em"])
+    return _NUMBERS["font"]
+
+
+def _drawn(pixels, high, h=24, w=48, fine=4, rim=6):
+    """Every number from 0 to 1299 (and N/A first) as the game draws it `pixels` big on a window `high` lines high, as it
+    looks in a picture 1440 lines high: (1301, h, w). Without hinting, the digits at parts of pixels, like the game. They
+    go through the same filter as the picture, which takes a little out of the middle of an 8."""
+    shapes, step, left, base, em = _font()
+    up = HIGH / high
+    s = pixels * up * fine / em
+    small, dx, dy = [], int(left * s) + 1, int(base * s) + 1
+    for shape in shapes:            # each character once, its origin at (dx, dy)
+        size = int(shape.shape[1] * s) + 3, int(shape.shape[0] * s) + 3
+        soft = cv2.GaussianBlur(shape, (0, 0), .5 / s) if s < 1 else shape
+        small.append(cv2.warpAffine(soft, np.float32([[s, 0, dx - left * s], [0, s, dy - base * s]]), size, flags=cv2.INTER_LINEAR))
+    out, y = np.empty((1301, h, w), np.float32), round((h / 2 + rim + .35 * pixels * up) * fine)
+    tall, wide = h + 2 * rim, w + 2 * rim
+    for n in range(1301):
+        chars = (10, 11, 12) if n == 0 else [int(c) for c in str(n - 1)]
+        x, big = wide * fine / 2 - sum(step[c] for c in chars) * s / 2, np.zeros((tall * fine, wide * fine), np.float32)
+        for c in chars:
+            part, x0, y0 = small[c], round(x) - dx, y - dy
+            a, b = max(0, x0), max(0, y0)
+            here = big[b:y0 + part.shape[0], a:x0 + part.shape[1]]
+            np.maximum(here, part[b - y0:b - y0 + here.shape[0], a - x0:a - x0 + here.shape[1]], out=here)
+            x += step[c] * s
+        number = cv2.resize(cv2.GaussianBlur(big, (0, 0), .5 * up * fine), (wide, tall), interpolation=cv2.INTER_AREA)
+        out[n] = cv2.morphologyEx(number, cv2.MORPH_TOPHAT, np.ones((5, 5), np.uint8))[rim:-rim, rim:-rim]
+    return out
+
+
+def _numbers(pixels=None):
+    """Every number from 0 to 1299 (and N/A) drawn in the game's font, ready to compare: (bank, height, width). On a small
+    window as big as the game draws them there (pixels, without it what NUMBER_SIZE found out)."""
+    key = (pixels or NUMBER_SIZE.pixels, SCREEN[0]) if small_window() else None
+    found = _NUMBERS.get(key)
+    if found is None:
+        import os
+        t = _drawn(*key) if key else np.load(os.path.join(os.path.dirname(__file__), "crosshair_numbers.npz"))["templates"]
         m = t.reshape(len(t), -1).astype(np.float32)
         m -= m.mean(1, keepdims=True)
-        _NUMBERS[soft] = m / np.linalg.norm(m, axis=1, keepdims=True), t.shape[1:]
-    return _NUMBERS[soft][0], *_NUMBERS[soft][1]
+        found = _NUMBERS[key] = m / np.linalg.norm(m, axis=1, keepdims=True), t.shape[1:]
+    return found[0], *found[1]
 
 
 class NumberSize:
@@ -157,9 +200,13 @@ class NumberSize:
     behind the numbers changes, only they stay: 8 pictures were always enough (tried on 80 real ones of those 4 windows).
 
     The size: until it is sure it also tries other sizes, a few with every picture. A number read at a wrong size fits .59
-    at the most (121 pictures, 27 wrong sizes), at the right one mostly .6 to .9."""
+    at the most (121 pictures, 27 wrong sizes), at the right one mostly .6 to .9.
+
+    Small windows (under 1400 lines) go another way: the size is a whole number of pixels (font_pixels), and one pixel more
+    or less already costs a third of the readings. So it compares digits of three sizes over several pictures. The game puts
+    the numbers 18 real pixels aside on every screen (17 to 18 on three of them), so further out in the bigger picture."""
     TRY = [.6 * 1.05 ** i for i in range(34)]    # .6 to 3
-    REACH, SURE, VOTES = 56, .62, 4
+    REACH, SURE, VOTES, CLEAR = 56, .62, 4, .6
     ASIDE, BELOW = 18, 30       # on 16:9
     AROUND = 6                  # pixels: how far from the expected place to look
 
@@ -172,11 +219,62 @@ class NumberSize:
         narrow = max(0.0, min(2.0, (16 / 9 - shape) / (16 / 9 - 1.6)))      # 0 = 16:9, 1 = 16:10
         self.expected = self.aside, self.below = round(self.ASIDE - 2 * narrow), round(self.BELOW + 2 * narrow)
         self.placed = False         # the place is measured
+        self.pixels = font_pixels(high) if high < .97 * HIGH else 0     # 0 = the saved digits
+        if self.pixels:
+            self.aside = self.expected[0] + self.wider
+            self._tried = self._pictures = 0
+            self.told = False       # it stands in the log what was found
+            self._sizes = [self.pixels, self.pixels + 1, max(5, self.pixels - 1)]
+            self._begin()
+            threading.Thread(target=self._prepare, daemon=True).start()
         self._votes, self._next = [], 0
         self._forget()
 
     def _forget(self):
         self._sum, self._count, self._last = 0.0, 0, None
+
+    def _prepare(self):
+        """Draws the digits in the background (about a second), so that no fight has to wait for them. Not for every size
+        a window has for a moment while somebody pulls at its edge."""
+        time.sleep(.5)
+        if NUMBER_SIZE is not self:
+            return
+        for bank in (_NUMBERS, _SHORT):
+            for key in [k for k in bank if isinstance(k, tuple) and k[1] != SCREEN[0]]:
+                bank.pop(key, None)
+        for pixels in list(self._sizes):
+            _short_bank(pixels)
+
+    def _begin(self):
+        self._sums, self._clear, self._seen = np.zeros(len(self._sizes)), 0, None
+
+    def _which(self, part):
+        """Small window: how many pixels big are the digits? Adds up how well each size fits, over pictures that differ."""
+        look = cv2.resize(part[..., 1], (26, 26), interpolation=cv2.INTER_AREA).astype(np.int16)
+        if self._seen is not None and np.abs(look - self._seen).mean() < 2:
+            return
+        self._seen, self._pictures = look, self._pictures + 1
+        fits = []
+        for pixels in self._sizes:
+            f = _number_places(part, *self.expected, self.AROUND, self.wider, pixels)
+            fits.append(0.0 if f is None else float(f.max()))
+        if max(fits) >= self.CLEAR:
+            self._sums += fits
+            self._clear += 1
+        elif self._pictures >= 120 and self._clear < 8:     # none of them: the game draws them otherwise here
+            self._tried, self._pictures = self._tried + 1, 0
+            middle = font_pixels(SCREEN[0]) + (0, 3, -3, 6, 9)[self._tried % 5]
+            self._sizes = [max(5, middle + i) for i in (0, 1, -1)]
+            self._begin()
+            return
+        if self._clear < 8:
+            return
+        best = int(self._sums.argmax())
+        lead = (self._sums[best] - np.delete(self._sums, best).max()) / self._clear
+        if self._sizes[best] != self.pixels and lead > .02:     # the first one is right on all screens so far
+            self.pixels, self.placed = self._sizes[best], False
+            self._forget()
+        self.sure = bool(self._clear >= 16 and lead > .02 or self._clear >= 60)
 
     def piece(self, frame, size):
         """The middle of the picture, with the numbers as big as the saved ones."""
@@ -199,6 +297,13 @@ class NumberSize:
         return here if fits is None else max(here, float(fits.max()))
 
     def middle(self, frame):
+        if self.pixels:
+            part = self.piece(frame, 1.0)
+            if part is not None and not self.sure:
+                self._which(part)
+            if part is not None and not self.placed:
+                self._place(part)
+            return part
         if not self.sure:
             now = [1.0, self.size] + [self.TRY[(self._next + i) % len(self.TRY)] for i in range(3)]
             self._next += 3
@@ -246,7 +351,8 @@ class NumberSize:
             return
         near = [(abs(v - r) + abs(u - r), u, v) for v in range(max(0, y - 1), min(2 * r, y + 1) + 1)
                 for u in range(max(0, x - 1), min(mean.shape[1] - 1, x + 1) + 1) if mean[v, u] > mean[y, x] - .01]
-        _, x, y = min(near)             # as good and closer to what we expect
+        if not self.pixels:     # (thin digits fit nearly as well one pixel beside, so there the best place counts)
+            _, x, y = min(near)         # as good and closer to what we expect
         self.aside, self.below = self.expected[0] + x - r, self.expected[1] + y - r
         self.placed = self._count >= 24         # until then it can still change its mind
 
@@ -276,27 +382,34 @@ def crosshair_distance(frame, around=None):
 _SHORT = {}
 
 
-def _short_bank():
+def _short_bank(pixels=None):
     """The same numbers in short: 160 values each say as much as its 1152 pixels. For trying many places at once."""
-    soft = small_window()
-    if soft not in _SHORT:
-        bank = _numbers()[0]
+    key = (pixels or NUMBER_SIZE.pixels, SCREEN[0]) if small_window() else None
+    found = _SHORT.get(key)
+    if found is None:
+        bank = _numbers(pixels)[0]
         _, axes = np.linalg.eigh(bank.T @ bank)
         axes = axes[:, -160:].astype(np.float32)
-        _SHORT[soft] = axes, (bank @ axes).T
-    return _SHORT[soft]
+        found = _SHORT[key] = axes, (bank @ axes).T
+    return found
 
 
-def _number_places(part, aside, below, around, wider=0):
+def _white(roi):
+    """The white number stands out in every colour. Thin digits on a small window need the darkest one, else a bright
+    background hides them."""
+    return roi.min(axis=2) if small_window() else roi[..., 1]
+
+
+def _number_places(part, aside, below, around, wider=0, pixels=None):
     """How well any number fits right of the crosshair, for each place up to `around` pixels from (aside, below), and up
     to `wider` pixels more to the right."""
-    _, h, w = _numbers()
-    axes, short = _short_bank()
+    _, h, w = _numbers(pixels)
+    axes, short = _short_bank(pixels)
     y0, x0 = part.shape[0] // 2 + below - h // 2 - around, part.shape[1] // 2 + aside - w // 2 - around
-    roi = part[max(0, y0):y0 + h + 2 * around, max(0, x0):x0 + w + 2 * around + wider, 1]
-    if roi.shape != (h + 2 * around, w + 2 * around + wider):
+    roi = part[max(0, y0):y0 + h + 2 * around, max(0, x0):x0 + w + 2 * around + wider]
+    if roi.shape[:2] != (h + 2 * around, w + 2 * around + wider):
         return None
-    hat = np.minimum(cv2.morphologyEx(roi, cv2.MORPH_TOPHAT, np.ones((5, 5), np.uint8)), 45).astype(np.float32)
+    hat = np.minimum(cv2.morphologyEx(_white(roi), cv2.MORPH_TOPHAT, np.ones((5, 5), np.uint8)), 45).astype(np.float32)
     v = np.lib.stride_tricks.sliding_window_view(hat, (h, w)).reshape(-1, h * w)
     v = v - v.mean(1, keepdims=True)
     fits = ((v @ axes) @ short).max(1) / (np.linalg.norm(v, axis=1) + 1e-3)
@@ -308,10 +421,10 @@ def _best_number(frame, around=None, place=None):
     H, W = frame.shape[:2]
     aside, below = place or (NUMBER_SIZE.aside, NUMBER_SIZE.below)      # centre of the number, seen from the crosshair
     y0, x0 = H // 2 + below - h // 2, W // 2 + aside - w // 2
-    roi = frame[y0 - 6:y0 + h + 6, x0 - 6:x0 + w + 6, 1]
-    if roi.shape != (h + 12, w + 12):
+    roi = frame[y0 - 6:y0 + h + 6, x0 - 6:x0 + w + 6]
+    if roi.shape[:2] != (h + 12, w + 12):
         return None, 0.0
-    hat = np.minimum(cv2.morphologyEx(roi, cv2.MORPH_TOPHAT, np.ones((5, 5), np.uint8)), 45).astype(np.float32)
+    hat = np.minimum(cv2.morphologyEx(_white(roi), cv2.MORPH_TOPHAT, np.ones((5, 5), np.uint8)), 45).astype(np.float32)
     score = (bank @ _looks(hat, h, w, 1e-3)).max(1)
     i = int(score.argmax())
     if around is not None:
@@ -359,7 +472,7 @@ def crosshair_fits(frame):
             tint = (red - green) / max(1.0, max(red, green) - blue)
             out.append(fit[1:] - .12 * np.minimum(1, ((tint - _TINT) / .4) ** 2))
         else:
-            hat = np.minimum(cv2.morphologyEx(g, cv2.MORPH_TOPHAT, k), 45).astype(np.float32)
+            hat = np.minimum(cv2.morphologyEx(_white(roi), cv2.MORPH_TOPHAT, k), 45).astype(np.float32)
             fit = (bank @ _looks(hat, h, w, 1e-3)).max(1)
             far = fit[0] == fit.max() and fit[0] >= .4
             out.append(fit[1:] if fit.max() >= .3 and fit[0] < fit.max() else None)
