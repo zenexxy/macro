@@ -1,7 +1,5 @@
 # AOTR Macro
 
-A macro for **Attack on Titan Revolution** on Roblox (Windows). It fights with thunder spears, transforms into the Colossal titan when the bar is full, presses RETRY and starts over. Two macros to choose from: **Outskirts Skirmish** and **Shiganshina Breach**.
-
 It only looks at the screen and presses keys and moves the mouse, the way you would. It does not read or change Roblox's memory. Macros can still be against the rules of Roblox or of the game, so you use it at your own risk.
 
 ## Branches
