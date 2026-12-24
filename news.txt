@@ -1,1 +1,1 @@
-Choose the route for Outskirts Skirmish: Macro tab, Route. There are four that worked well.
+The Discord message after every run also says how long the macro has been running.

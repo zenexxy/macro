@@ -409,7 +409,7 @@ class Runner:
             self.safety.sleep(1.5)
             frame = self.cap.grab()
         if frame is not None:
-            self.rewards.report(frame, self.runs)
+            self.rewards.report(frame, self.runs, time.monotonic() - self.started_at)
 
     def on_mission_end(self, frame):
         """Press RETRY until the button says STARTING, then wait for the next mission."""
