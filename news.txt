@@ -1,1 +1,1 @@
-Open the macro with AOTR Macro.exe, it has its own icon. AOTR Macro.bat still works.
+The distance numbers are read better on 1080p and smaller screens.

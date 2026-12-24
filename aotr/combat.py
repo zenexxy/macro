@@ -1843,6 +1843,10 @@ class Combat:
         did = self._flip_up(why)
         if did != "hover":
             self.log.info("  %.1f s after it | left number %s | %.0f pictures a second", since, said, self._rate)
+            size = vision.NUMBER_SIZE
+            if size.pixels and size.sure and size.placed and not size.told:
+                size.told = True
+                self.log.info("numbers at the crosshair: %d pixels big, %d beside and %d below", size.pixels, size.aside, size.below)
             self._beat = None
             if not why.startswith("about"):  # a good one, that is how it should be
                 self._idle = 0
