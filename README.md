@@ -1,18 +1,33 @@
-# AOTR Macro
+# AOTR Macro: Shiganshina Breach
 
-A macro for **Attack on Titan Revolution** on Roblox (Windows). It fights with thunder spears, transforms into the Colossal titan when the bar is full, presses RETRY and starts over. Two macros to choose from: **Outskirts Skirmish** and **Shiganshina Breach**.
+This branch is the page of the **Shiganshina Breach** macro for **Attack on Titan Revolution** on Roblox (Windows). For Outskirts Skirmish go to the branch [`outskirts-skirmish`](https://github.com/zenexxy/macro/tree/outskirts-skirmish).
+
+Both macros are one program: they share the fight, the window, the menus and the updates. So the code is the same on every branch, and only this page is different. Updates always come from [`main`](https://github.com/zenexxy/macro).
 
 It only looks at the screen and presses keys and moves the mouse, the way you would. It does not read or change Roblox's memory. Macros can still be against the rules of Roblox or of the game, so you use it at your own risk.
 
-## Branches
+## What it does on Shiganshina
 
-| Branch | What it is for |
+This macro has been tested much less than Outskirts Skirmish.
+
+1. It finds the gate in the big wall and turns towards it.
+2. Three steep boosts over the wall, more while the wall is still higher, to the titans that stand outside.
+3. It looks straight down and does two double backflips.
+4. It fights from above the pile, the same way as on Outskirts, until the titans outside and inside the wall are dead.
+5. It skips the cutscene, transforms on the roof of the headquarters, jumps off and finishes the waves as the Colossal titan.
+6. It presses RETRY and starts over. A mission that is not done after 6 minutes is restarted.
+
+To use it: tab **Macro**, choose **Shiganshina Breach**, and set up the first mission in the game with the map Shiganshina and the mode Breach. Just stand where the mission starts.
+
+## Where to find it in the code
+
+| What | Where |
 | --- | --- |
-| [`main`](https://github.com/zenexxy/macro) | The whole macro with both game modes. Download this one; **Check for updates** takes it too. |
-| [`outskirts-skirmish`](https://github.com/zenexxy/macro/tree/outskirts-skirmish) | Outskirts Skirmish: what it does step by step, and where that is in the code. |
-| [`shiganshina-breach`](https://github.com/zenexxy/macro/tree/shiganshina-breach) | Shiganshina Breach: the same for that mode. |
-
-Both modes share the fight, the window and the menus, so the code is the same on every branch. You choose the mode in the window, in the tab **Macro**.
+| Its settings | `defaults.json`, under `macros`, `Shiganshina Breach` |
+| Finding the gate and the top of the wall | `aotr/gate.py` |
+| The boosts over the wall and the backflips | `aotr/combat.py`: `_route`, `_over_the_wall`, `_over_them`, `_flips_up` |
+| The cutscene and the roof of the headquarters | `aotr/combat.py`: `skip_cutscene`, `_leave_the_roof` |
+| The fight, for both macros | `aotr/combat.py`: `_open_field`, `_titan_form` |
 
 ## Install (once)
 
@@ -27,7 +42,6 @@ Both modes share the fight, the window and the menus, so the code is the same on
 - In the game: **Hook Assist, Lock On and Nape Assist on**, transformation on slot 1, thunder spears.
 - Leave Roblox full screen or maximised, and don't cover it. Any screen size, shape and Windows display scaling is fine: when it starts, the macro looks how big Roblox is and where the game draws its bars and buttons there. It never changes the Roblox window.
 - Set up the first mission yourself (map, mode, difficulty). The macro takes over once you are in the mission.
-- **Shiganshina Breach**: just stand where the mission starts. The macro finds the gate in the wall, boosts over it to the titans outside, skips the cutscene and transforms on the roof of the headquarters.
 
 ## The window
 
