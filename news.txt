@@ -1,1 +1,1 @@
-The distance numbers are read better on 1080p and smaller screens.
+An overlay in the game shows what the macro is doing and what you got, and you can choose the start and stop keys.
