@@ -19,7 +19,6 @@ PAGES = {                      # which buttons are there (centres) -> which page
     "mode": (.4113,),                     # BACK under the game modes
     "modifiers": (.5,),                   # BACK under the modifiers
 }
-LEAVE_END = (.3925, .7833)     # on the panel after the mission
 OBJECTIVES, CREATE = (.4113, ROW), (.509, ROW)
 LEAVE_ROOM, START, MODE_BACK, MODIFIERS = (.4014, ROW), (.599, ROW), (.4113, ROW), (.5, ROW)
 PLAY, MISSIONS, GEAR_UP = (.873, .853), (.22, .58), (.045, .077)
@@ -261,7 +260,7 @@ class Menu:
 
     def on_end(self, frame):
         if time.monotonic() - self.at > 6:  # the way to the lobby takes a few seconds
-            self._click("LEAVE", LEAVE_END, .5, sure=True)
+            self._click("LEAVE", vision.end_point(frame, vision.LEAVE_POINT), .5, sure=True)
         else:
             self.safety.sleep(.3)
 

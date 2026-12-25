@@ -1,1 +1,1 @@
-Fixed: missions are no longer counted twice, and a fight is no longer taken for the lobby.
+New window: everything is easier to find and is saved right away. The macro no longer stops when there is a HEAL button after a mission.
