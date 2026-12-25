@@ -43,7 +43,7 @@ For the desktop, right-click it and make a shortcut. The file itself has to stay
 
 - In the game: **Hook Assist, Lock On and Nape Assist on**, transformation on slot 1, thunder spears.
 - Leave Roblox full screen or maximised, and don't cover it. Any screen size, shape and Windows display scaling is fine: when it starts, the macro looks how big Roblox is and where the game draws its bars and buttons there. It never changes the Roblox window.
-- Set up the first mission yourself (map, mode, difficulty). The macro takes over once you are in the mission.
+- Set up the first mission yourself (map, mode, difficulty, modifiers). The macro takes over once you are in the mission. Or tick **Set up the first mission too** in the tab **Mission** and press START in the lobby.
 
 ## The window
 
@@ -51,8 +51,9 @@ For the desktop, right-click it and make a shortcut. The file itself has to stay
 - **Overlay**: while it runs, a strip at the top of the game shows what the macro is doing, the runtime, how many missions were completed and failed, and what they gave: gold, scrolls, fragments, mythical and legendary perks and gems, counted since START. A `+` means that something could not be read, so it is at least that much, and `~` that it is about that much. Clicks go through it.
 - **Home**: status, runs, time and a short list of what happened.
 - **Macro**: which macro, which route it flies to gather the titans (Outskirts Skirmish), which skills in which order, from which range each skill of the combo is used (Range, right under the skill: 1 is the first skill of the combo, 2 the second, and so on), and at how much percent it transforms. **Close** goes down until it is right above the titans first (for skills that hit around you), **Medium** comes a bit closer when it is high up, **Long** uses the skill from high up too.
+- **Mission**: the difficulty and the modifiers. The macro sets them on its way through the menu. When you change them, it leaves to the menu after the mission that is running and starts the new one. **Choose the modifiers** off: they stay as they are in the game. On: exactly the ticked ones are on, all others off. The fight is made for missions without modifiers, so watch the first runs when you turn some on. With **No Skills** it can't win, because it fights with skills.
 - **Webhook**: paste the link of a Discord webhook, and after every run it sends what you got and how long the macro has been running. Keep that link to yourself: whoever has it can post in your channel. **Send logs** puts the settings, the newest logs and pictures of the Roblox window into one file (under 10 MB) and sends it there, so everybody in that channel can open it.
-- **Settings**: the keys for start and stop, the overlay, difficulty, after how many runs it stops (0 = never), at which retry it leaves to the menu instead and starts the mission again from there (rejoining, or STOP and START within 30 minutes, does not start the count over), and **updates**.
+- **Settings**: the keys for start and stop, the overlay, after how many runs it stops (0 = never), at which retry it leaves to the menu instead and starts the mission again from there (rejoining, or STOP and START within 30 minutes, does not start the count over), and **updates**.
 
 When Roblox loses the connection it presses Reconnect, selects slot A and goes back into the same mission
 (another slot: `rejoin_slot` in config.json).

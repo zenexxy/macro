@@ -32,7 +32,7 @@ except ImportError as exc:  # pyw has no console: say it in a box
                          "py -m pip install -r requirements.txt")
     sys.exit(1)
 
-from aotr import capture, config, log, overlay, rewards, sendlogs, update, vision  # noqa: E402
+from aotr import capture, config, log, modifiers, overlay, rewards, sendlogs, update, vision  # noqa: E402
 from aotr.inputs import SCAN  # noqa: E402
 from aotr.menu import DIFFICULTIES  # noqa: E402
 from aotr.safety import VK  # noqa: E402
@@ -58,6 +58,9 @@ ACTIVITY = [(re.compile(p), text, level) for p, text, level in (
     (r"mission over: run (\d+)", r"Run \1 done", ""),
     (r"RETRY pressed \((\d+) of (\d+) until the menu\)", r"Retry \1 (at \2 it leaves to the menu)", ""),
     (r"retry (\d+) of \d+ is due", r"Retry \1: leaving to the menu", ""),
+    (r"another difficulty or other modifiers", "Another mission was chosen: leaving to the menu", ""),
+    (r"menu: modifiers: ", "Not every modifier could be set, going on", "~"),
+    (r"menu: the list of modifiers does not open", "The modifiers did not open, going on without", "~"),
     (r"back at the start \(died\?\)", "Died, going again", "~"),
     (r"the connection is gone", "Connection lost, rejoining", "~"),
     (r"menu: back in the game", "Connected again", ""),
@@ -143,7 +146,7 @@ class App:
         st.configure("Title.TLabel", background=BG, foreground=ACCENT, font=("Segoe UI", 18, "bold"))
         st.configure("Sub.TLabel", background=BG, foreground=MUTED, font=("Segoe UI", 9))
         st.configure("TCheckbutton", background=PANEL, foreground=FG)
-        st.map("TCheckbutton", background=[("active", PANEL)])
+        st.map("TCheckbutton", background=[("active", PANEL)], foreground=[("disabled", "#5c6170")])
         st.configure("TButton", background="#2c303a", foreground=FG, borderwidth=0, padding=6)
         st.map("TButton", background=[("active", "#3a3f4b"), ("disabled", "#23262e")],
                foreground=[("disabled", "#5c6170")])
@@ -184,8 +187,8 @@ class App:
         self.note.pack(side="bottom", anchor="w", padx=16, pady=(2, 10))
         self.tabs = ttk.Notebook(r)
         self.tabs.pack(fill="both", expand=True, padx=16, pady=(4, 0))
-        home, macro, hook, sett = (ttk.Frame(self.tabs) for _ in range(4))
-        for page, text in ((home, "Home"), (macro, "Macro"), (hook, "Webhook"), (sett, "Settings")):
+        home, macro, room, hook, sett = (ttk.Frame(self.tabs) for _ in range(5))
+        for page, text in ((home, "Home"), (macro, "Macro"), (room, "Mission"), (hook, "Webhook"), (sett, "Settings")):
             self.tabs.add(page, text=text)
 
         def panel(page, pady=4):
@@ -271,6 +274,30 @@ class App:
         self.gather_box.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
         save_button(macro)
 
+        # -- Mission: what the macro chooses in the menu. Saved right away
+        level = panel(room, (8, 4))
+        self.difficulty_var, self.first_var, self.own_var = tk.StringVar(), tk.BooleanVar(), tk.BooleanVar()
+        ttk.Label(level, text="Difficulty", style="Panel.TLabel").grid(row=0, column=0, sticky="w", pady=3)
+        self.difficulty_box = ttk.Combobox(level, textvariable=self.difficulty_var, state="readonly", width=12,
+                                           values=[d.title() for d in DIFFICULTIES])
+        self.difficulty_box.grid(row=0, column=1, sticky="w", padx=8)
+        self.difficulty_box.bind("<<ComboboxSelected>>", self.choose_mission)
+        ttk.Checkbutton(level, text="Set up the first mission too (START in the lobby)", variable=self.first_var,
+                        command=self.choose_mission).grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        mods = panel(room)
+        ttk.Checkbutton(mods, text="Choose the modifiers", variable=self.own_var,
+                        command=self.choose_mission).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        self.mod_boxes = {}
+        for i, name in enumerate(modifiers.NAMES):
+            var = tk.BooleanVar()
+            box = ttk.Checkbutton(mods, text=name.title(), variable=var, command=lambda name=name: self.choose_mission(name=name))
+            box.grid(row=1 + i % 5, column=i // 5, sticky="w", padx=(16 if i < 5 else 0, 0), pady=1)
+            self.mod_boxes[name] = var, box
+        for c in range(3):
+            mods.columnconfigure(c, weight=1)
+        ttk.Label(room, text="The macro sets this in the menu. A change counts after the mission that is running.",
+                  style="Sub.TLabel").pack(anchor="w", pady=(4, 0))
+
         # -- Webhook. The link is a password of sorts: never shown, never in config.json or the log
         link = panel(hook, (8, 4))
         ttk.Label(link, text="Discord webhook link", style="Panel.TLabel").pack(anchor="w")
@@ -290,13 +317,9 @@ class App:
         # -- Settings
         runs = panel(sett, (8, 4))
         self.runs_var, self.menu_var, self.long_var = tk.IntVar(), tk.IntVar(), tk.DoubleVar()
-        self.difficulty_var = tk.StringVar()
-        ttk.Label(runs, text="Difficulty", style="Panel.TLabel").grid(row=0, column=0, sticky="w", pady=3)
-        ttk.Combobox(runs, textvariable=self.difficulty_var, state="readonly", width=10,
-                     values=[d.title() for d in DIFFICULTIES]).grid(row=0, column=1, sticky="w", padx=8)
-        number(runs, 1, "Stop after (runs, 0 = never)", self.runs_var, 0, 10000, 10)
-        number(runs, 2, "Leave to menu at retry (0 = never)", self.menu_var, 0, 1000, 1)
-        number(runs, 3, "Restart a mission after (minutes, 0 = never)", self.long_var, 0, 60, 1)
+        number(runs, 0, "Stop after (runs, 0 = never)", self.runs_var, 0, 10000, 10)
+        number(runs, 1, "Leave to menu at retry (0 = never)", self.menu_var, 0, 1000, 1)
+        number(runs, 2, "Restart a mission after (minutes, 0 = never)", self.long_var, 0, 60, 1)
         save_button(sett)
         keys = panel(sett)
         self.key_btns = {}
@@ -403,6 +426,26 @@ class App:
         if self.route_var.get() != self.cfg["combat"].get("route") and self.save_settings(quiet=True):
             self.say(f"Route: {self.route_var.get()}")
 
+    def choose_mission(self, _event=None, name=None):
+        """Difficulty, modifiers or the first mission were changed: save it right away. A running macro makes the new mission
+        after the one that is running. name = the modifier that was clicked."""
+        self.difficulty_box.selection_clear()
+        self._show_modifiers()
+        before = modifiers.chosen(self.cfg)
+        if not self.save_settings(quiet=True):
+            return
+        level, mods = now = modifiers.chosen(self.cfg)
+        if now != before and modifiers.played() is None:
+            modifiers.keep_played(before)
+        if name == "NO SKILLS" and name in (mods or []):
+            return self.say("No Skills: the macro fights with skills, so it can't win like that", "warn")
+        self.say(f"Mission: {level.title()}" + ("" if mods is None else f", {len(mods) or 'no'} modifier{'' if len(mods) == 1 else 's'}")
+                 + (", from the next mission on" if self.runner and now != self.runner._played else ""))
+
+    def _show_modifiers(self):
+        for _var, box in self.mod_boxes.values():
+            box.configure(state="normal" if self.own_var.get() else "disabled")
+
     def _combo(self, key):
         return [v.get() for v in self.combo_vars[key] if v.get() != NO_SLOT]
 
@@ -449,6 +492,12 @@ class App:
         self.menu_var.set(int(self.cfg["mission"].get("menu_after_retries", 0)))
         self.long_var.set("%g" % self.cfg["mission"].get("restart_minutes", 0))
         self.difficulty_var.set(str(self.cfg["mission"].get("difficulty", "")).title())
+        self.first_var.set(bool(self.cfg["mission"].get("auto_menus", False)))
+        want = modifiers.wanted(self.cfg)
+        self.own_var.set(want is not None)
+        for name, (var, _box) in self.mod_boxes.items():
+            var.set(name in (want or ()))
+        self._show_modifiers()
         self.frames_var.set(bool(self.cfg["safety"].get("save_debug_frames", True)))
         self.strip_var.set(self._strip_wanted())
         self._show_keys()
@@ -477,7 +526,9 @@ class App:
             return False
         cfg = config.load()  # re-read: keep any hand edits to config.json
         cfg["combat"]["shift_at_fraction"] = shift / 100
-        mission = {"max_runs": runs, "menu_after_retries": menu, "restart_minutes": minutes, "difficulty": self.difficulty_var.get().upper()}
+        mission = {"max_runs": runs, "menu_after_retries": menu, "restart_minutes": minutes, "difficulty": self.difficulty_var.get().upper(),
+                   "auto_menus": bool(self.first_var.get()),
+                   "modifiers": [n for n, (var, _box) in self.mod_boxes.items() if var.get()] if self.own_var.get() else None}
         cfg["mission"].update(mission)
         cfg["safety"]["save_debug_frames"] = bool(self.frames_var.get())
         cfg["combat"]["gather"] = bool(self.gather_var.get())

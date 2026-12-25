@@ -21,7 +21,7 @@ RUNS, HOURS = 20, 24                # the newest runs, and the pictures of the l
 FIRST = re.compile(r"\d{6}_(fail|offline|screen|raw|regions)")      # pictures of when something went wrong
 FIRST_MOST = 25                     # the newest ones of these come before all other pictures
 UNREAD, UNREAD_MOST = re.compile(r"\d{6}_reward_amounts"), 10       # then these small ones
-MORE = ("camera.json", "retries.json", "gui_crash.txt")
+MORE = ("camera.json", "retries.json", "mission.json", "gui_crash.txt")
 
 
 def clean(text):
