@@ -1,1 +1,1 @@
-A new tab, Mission: choose the difficulty and the modifiers, and let the macro set up the first mission too.
+Fixed: missions are no longer counted twice, and a fight is no longer taken for the lobby.

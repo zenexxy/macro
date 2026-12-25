@@ -16,6 +16,7 @@ from .start import Start
 
 # States the macro acts in when you set the mission up yourself (mission.auto_menus false)
 ACTIVE_STATES = {"IN_MISSION", "MISSION_END", "LOADING"}
+OUTSIDE = 3, 8      # a page outside the mission has to be read this often in a row, over this many seconds, to end a fight
 
 
 class Runner:
@@ -43,6 +44,8 @@ class Runner:
         self._loaded_since = None   # everything of the HUD is there since then
         self._reloading = None      # RETRY was pressed: when. Until the new mission is there only its HUD matters
         self._counted_end = None
+        self._ended = False         # this mission is over and counted, and the next one is not there yet
+        self._outside = []          # when a page outside the mission was read in the middle of a fight
         self._retry = {"clicks": 0, "at": -99.0, "starting": False}
         self.retries = retries.load()   # RETRYs since the last LEAVE. A rejoin in between does not count as one
         self._played = modifiers.played() or modifiers.chosen(cfg)     # difficulty and modifiers of the mission that is running
@@ -197,6 +200,7 @@ class Runner:
                 self._played = self.menu.made
                 modifiers.keep_played(self._played)
             self._ok()
+            self._ended = False
             self._reloading = now if self.menu.started else None
             self.state_since = now
             self._enter("IN_MISSION")
@@ -272,6 +276,7 @@ class Runner:
     def _identify_background(self, frame):
         """Start a screen check on this frame if none is running; return the last finished result."""
         if vision.hud_visible(frame):
+            self._outside = []
             return None     # still fighting, nothing to read
         result, self._id_result = self._id_result, None
         if result is not None:
@@ -284,11 +289,21 @@ class Runner:
                     self.log.warning("screen check failed: %s", exc)
             self._id_thread = threading.Thread(target=job, daemon=True)
             self._id_thread.start()
-        return result
+        return self._sure(result) if result else None
+
+    def _sure(self, screen):
+        """In the explosion of the transformation one misread word looked like the lobby (2026-12-24 16:31), and the RETRYs
+        were counted from the beginning again. The lobby stays, an explosion doesn't: so read it a few times."""
+        if screen in ACTIVE_STATES or screen == "UNKNOWN":
+            self._outside = []
+            return screen
+        self._outside.append(time.monotonic())
+        times, seconds = OUTSIDE
+        return screen if len(self._outside) >= times and self._outside[-1] - self._outside[0] >= seconds else None
 
     def _enter(self, state):
         self.log.info("screen: %s -> %s", self.state, state)
-        self.state, self.state_since = state, time.monotonic()
+        self.state, self.state_since, self._outside = state, time.monotonic(), []
         self.cap.fight = state == "IN_MISSION"
         self.safety.progress()
 
@@ -355,18 +370,20 @@ class Runner:
     def _loaded(self, frame):
         """After RETRY the bars fade in while the game still loads. Start when bars, gear and OBJECTIVES have all been
         there for loaded_seconds (at START in a running mission: half a second)."""
-        now = time.monotonic()
-        if vision.player_form(frame, self.cfg) == "titan" and self._reloading is None:
+        now, reloading = time.monotonic(), self._reloading is not None or self._ended
+        # Not while the end panel is there: it flickers after the click on RETRY, and the red sky behind it looks like a full
+        # health bar without gear. That was taken for a titan, and the mission counted twice (2026-12-24 20:47)
+        if vision.player_form(frame, self.cfg) == "titan" and not reloading:
             self._new_mission, self._mission_since = False, now  # you pressed START as a titan
             return True
         there = vision.mission_loaded(frame, self.cfg)
         self._loaded_since = (self._loaded_since or now) if there else None
-        need = self.cfg["mission"].get("loaded_seconds", 2.0) if self._reloading is not None else .5
+        need = self.cfg["mission"].get("loaded_seconds", 2.0) if reloading else .5
         if there and now - self._loaded_since >= need or now - self.state_since > 20:
-            if self._reloading is not None:
+            if reloading:
                 self.log.info("the new mission is loaded -> starting run %d", self.runs + 1)
-            self._fresh = self._reloading is not None
-            self._new_mission, self._reloading, self._loaded_since = False, None, None
+            self._fresh = reloading
+            self._new_mission, self._ended, self._reloading, self._loaded_since = False, False, None, None
             self._mission_since = now
             return True
         if not there:
@@ -429,7 +446,7 @@ class Runner:
         if self._counted_end is not None and self._new_mission:
             pass  # the same end again: the bars flickered while RETRY counted down (02:12: one run counted twice)
         elif self._counted_end != self.state_since:  # once per mission
-            self._counted_end = self.state_since
+            self._counted_end, self._ended = self.state_since, True
             self.inp.release_all()
             self.combat.reset()
             self._calibrate_next = self.cfg["combat"].get("auto_calibrate", True)
