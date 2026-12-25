@@ -27,9 +27,11 @@ TITLE = (.33, .195, .34, .06)       # MISSION COMPLETED or MISSION FAILED
 SIZE, GLYPH = 32, 64
 # (name, square for the message, colour of the message), worst to best
 RARITIES = {"grey": ("Common", "\u2b1c", 0x9AA0AD), "green": ("Uncommon", "\U0001f7e9", 0x64BE54), "blue": ("Rare", "\U0001f7e6", 0x5268BB),
-            "purple": ("Epic", "\U0001f7ea", 0x925DBD), "gold": ("Legendary", "\U0001f7e7", 0xE0A526), "red": ("Mythic", "\U0001f7e5", 0xE03131)}
+            "purple": ("Epic", "\U0001f7ea", 0x925DBD), "gold": ("Legendary", "\U0001f7e7", 0xE0A526), "red": ("Mythic", "\U0001f7e5", 0xE03131),
+            "divine": ("Divine", "\U0001f4a0", 0xB48CFF)}
 ORDER = list(RARITIES)
 TOO_BIG = "the file is too big for Discord"
+FRAGMENT = "Divine Fragment"        # the only thing with a frame from pink to light blue, and only on Freedom
 
 
 # -- the link ----------------------------------------------------------------
@@ -50,14 +52,32 @@ def save_link(text):
 
 
 # -- reading the panel -------------------------------------------------------
+def _fragments(part, side):
+    """[(x, y, w, h)] of the frames that go from pink on the left to light blue on the right. All others are gold."""
+    hsv = cv2.cvtColor(part, cv2.COLOR_BGR2HSV)
+    mask = cv2.morphologyEx(cv2.inRange(hsv, (85, 40, 140), (170, 255, 255)), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    out = []
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(mask)[2][1:].tolist():
+        if .7 * side < w < 1.3 * side and .85 < w / h < 1.18 and area < .5 * w * h:
+            top = hsv[y + 1:y + 4, x:x + w, 0]
+            if np.median(top[:, :w // 5]) > 132 and np.median(top[:, -(w // 5):]) < 116:
+                out.append((x, y, w, h))
+    return out
+
+
 def boxes(frame):
     """[(x, y, w, h)] in pixels: the gold frames below OBTAINED, in reading order."""
     x0, y0, x1, y1 = vision.region_px(frame.shape, BOXES)
-    gold = cv2.inRange(cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV), (14, 90, 150), (32, 255, 255))
-    stats = cv2.connectedComponentsWithStats(gold)[2][1:]
-    side = .068 * frame.shape[0]
-    found = [(x0 + int(x), y0 + int(y), int(w), int(h)) for x, y, w, h, _ in stats
-             if .7 * side < w < 1.3 * side and .85 < w / h < 1.18]
+    hsv, side, found = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV), .068 * frame.shape[0], []
+    # the middle of a frame is paler: on a smaller screen it falls apart there, so then a second look that is less strict
+    for least in ((14, 90, 150), (12, 40, 105)):
+        for x, y, w, h, _ in cv2.connectedComponentsWithStats(cv2.inRange(hsv, least, (32, 255, 255)))[2][1:].tolist():
+            x, y = x0 + x, y0 + y
+            if .7 * side < w < 1.3 * side and .85 < w / h < 1.18 and not any(
+                    abs(x - a) < .5 * side and abs(y - b) < .5 * side for a, b, _, _ in found):
+                found.append((x, y, w, h))
+    if found:
+        found += [(x0 + x, y0 + y, w, h) for x, y, w, h in _fragments(frame[y0:y1, x0:x1], side)]
     top = min((b[1] for b in found), default=0)
     return sorted(found, key=lambda b: (round((b[1] - top) / side), b[0]))
 
@@ -65,7 +85,12 @@ def boxes(frame):
 def rarity(box):
     """The colour of the strip along the bottom of a box."""
     h, w = box.shape[:2]
-    strip = np.median(box[round(.915 * h):round(.935 * h) + 1, round(.15 * w):round(.85 * w)].reshape(-1, 3), axis=0)
+    line = box[round(.915 * h):round(.935 * h) + 1]
+    left, right = (cv2.cvtColor(np.uint8([[np.median(line[:, a:b].reshape(-1, 3), axis=0)]]), cv2.COLOR_BGR2HSV)[0, 0].astype(int)
+                   for a, b in ((round(.08 * w), round(.2 * w)), (round(.8 * w), round(.92 * w))))
+    if min(left[1], right[1]) > 45 and 128 < left[0] < 170 and 85 < right[0] < 118:
+        return "divine"
+    strip = np.median(line[:, round(.15 * w):round(.85 * w)].reshape(-1, 3), axis=0)
     hue, sat, _ = cv2.cvtColor(np.uint8([[strip]]), cv2.COLOR_BGR2HSV)[0, 0]
     if sat < 50:
         return "grey"
@@ -176,7 +201,7 @@ def _text(frame, region, scale, tesseract):
 
 
 def stats(frame, tesseract):
-    """{"time": "1:37", "titans": 51, "failed": True}, as far as it can be read."""
+    """{"time": "1:37", "titans": 51, "failed": True or "completed": True}, as far as it can be read."""
     text = _text(frame, STATS, 2, tesseract)
     digits = str.maketrans("IL|!O", "11110")
     out = {}
@@ -187,20 +212,29 @@ def stats(frame, tesseract):
     m = re.search(r"KILLED\W*([\dIL|!O]{1,3})(?!\w)", text)
     if m:
         out["titans"] = int(m[1].translate(digits))
-    if "FAIL" in _text(frame, TITLE, 1, tesseract):
+    title = _text(frame, TITLE, 1, tesseract)
+    if "FAIL" in title:
         out["failed"] = True
+    elif "COMPL" in title:
+        out["completed"] = True
     return out
 
 
 def read(frame, tesseract):
-    """[{"name", "rarity", "amount"}] of everything under OBTAINED. An unknown one has the name None."""
+    """[{"name", "rarity", "amount"}] of everything under OBTAINED. An unknown one has the name None. Gold that is not
+    certain has "about" too: the best guess, at most a few percent off, so that a total does not miss a whole mission."""
     out = []
     for x, y, w, h in boxes(frame):
         box = frame[y:y + h, x:x + w]
-        color, name = rarity(box), name_of(box)
+        color = rarity(box)
+        name = FRAGMENT if color == "divine" else name_of(box)
         if name is None:
             log.save_frame(icon(box), f"reward_{color}", keep=20)   # to give it a name later
         out.append({"name": name, "rarity": color, "amount": amount(box, tesseract)})
+        if name == "Gold" and out[-1]["amount"] is None:
+            guess, fits, _ = amounts.match(box)
+            if guess and fits > amounts.FITS:
+                out[-1]["about"] = guess
     if any(r["amount"] is None for r in out):
         log.save_frame(vision.crop(frame, BOXES), "reward_amounts", ext="jpg", keep=15)     # to learn to read them
     return out
@@ -267,17 +301,22 @@ def send(url, payload, file=None, name="rewards.jpg", kind="image/jpeg", timeout
 
 
 class Rewards:
-    """Reads and sends in the background: the next mission never waits for it."""
+    """Reads and sends in the background: the next mission never waits for it. on_read(run, found, facts) gets the same as
+    the message, also without a webhook (the window counts with it, for the strip over the game)."""
 
     def __init__(self, reader):
         self.reader = reader
+        self.on_read = None
         self.log = log.get()
         self.jobs = []
+
+    def wanted(self):
+        return bool(link() or self.on_read)
 
     def report(self, frame, run, running):
         """running = seconds since START."""
         url = link()
-        if not url:
+        if not self.wanted():
             return
         self.jobs = [j for j in self.jobs if j.is_alive()]
         job = threading.Thread(target=self._job, args=(frame.copy(), run, url, running), daemon=True)
@@ -285,15 +324,22 @@ class Rewards:
         job.start()
 
     def _job(self, frame, run, url, running):
+        why = None
         try:
             found, facts = read(frame, self.reader.t), {**stats(frame, self.reader.t), "running": running}
             self.log.info("rewards of run %d: %s", run, ", ".join(
                 f"{r['name'] or 'unknown'} {r['amount']} {r['rarity']}" for r in found) or "none seen")
-            jpg = cv2.imencode(".jpg", vision.crop(frame, PANEL), [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
-            why = send(url, message(run, found, facts), jpg)
+            if self.on_read:
+                self.on_read(run, found, facts)
+            if url:
+                jpg = cv2.imencode(".jpg", vision.crop(frame, PANEL), [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
+                why = send(url, message(run, found, facts), jpg)
         except Exception as exc:
-            why = f"{type(exc).__name__}: {exc}".replace(url, "...")
-        if why:
+            why = f"{type(exc).__name__}: {exc}"
+            why = why.replace(url, "...") if url else why
+        if why and not url:
+            self.log.warning("rewards not read: %s", why)
+        elif why:
             self.log.warning("webhook not sent: %s", why)
 
     def wait(self, seconds):

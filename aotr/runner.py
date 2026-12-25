@@ -55,7 +55,7 @@ class Runner:
 
     # ---------------------------------------------------------------------------
     def run(self):
-        self.log.info("started - F12 stops everything")
+        self.log.info("started - %s stops everything", self.cfg["safety"]["stop_key"].upper())
         log.PICTURES[0] = self.cfg["safety"].get("save_debug_frames", True)
         try:
             while not self._enough():
@@ -95,6 +95,7 @@ class Runner:
             self.log.info("STOPPED: %s", e)
         finally:
             self.inp.release_all()
+            self._late_rewards()
             self.rewards.wait(8)
             log.flush()
             self.log.info("finished: %d runs", self.runs)
@@ -402,14 +403,21 @@ class Runner:
         return most > 0 and self.runs >= most
 
     def _report_rewards(self, frame=None, wait=False):
-        """Send what this run gave (rewards.py). wait = the panel only just appeared: let it finish first."""
-        if not rewards.link():
+        """Read and send what this run gave (rewards.py). wait = the panel only just appeared: let it finish first."""
+        if not self.rewards.wanted():
             return
         if wait:
             self.safety.sleep(1.5)
             frame = self.cap.grab()
-        if frame is not None:
-            self.rewards.report(frame, self.runs, time.monotonic() - self.started_at)
+        seen = [f for f in (frame, self._retry.pop("panel", None)) if f is not None]
+        if seen:
+            self.rewards.report(max(seen, key=lambda f: len(rewards.boxes(f))), self.runs, time.monotonic() - self.started_at)
+
+    def _late_rewards(self):
+        """The last end panel went away before its rewards were read (2026-12-24 18:15: STARTING was never seen, and at
+        STOP on the panel): take the last picture of it."""
+        if "panel" in self._retry:
+            self._report_rewards()
 
     def on_mission_end(self, frame):
         """Press RETRY until the button says STARTING, then wait for the next mission."""
@@ -422,8 +430,9 @@ class Runner:
             self.combat.reset()
             self._calibrate_next = self.cfg["combat"].get("auto_calibrate", True)
             self._new_mission, self._loaded_since = True, None
+            self._late_rewards()
             self.runs += 1
-            r = self._retry = {"clicks": 0, "at": -99.0, "starting": False}
+            r = self._retry = {"clicks": 0, "at": -99.0, "starting": False, "panel": frame}
             self.log.info("mission over: run %d", self.runs)
             if self._enough():
                 self._report_rewards(wait=True)
@@ -440,6 +449,8 @@ class Runner:
                 self._enter("MENU")
                 return
         button = vision.end_screen(frame)
+        if button and "panel" in r:
+            r["panel"] = frame      # until its rewards are read
         if button == "starting":
             self._reloading = now
             if not r["starting"]:
@@ -460,6 +471,7 @@ class Runner:
             self.safety.sleep(.2)
         elif r["starting"] or r["clicks"] and now - r["at"] > 1:  # the panel is gone: on to the next mission
             self._reloading = now
+            self._late_rewards()
             self._enter("LOADING")
         elif now - self.state_since > 5 and now - r["at"] > 3:  # another panel than we know: read the text
             r["at"] = now
