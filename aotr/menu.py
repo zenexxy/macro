@@ -1,5 +1,6 @@
 """From the end panel back to the menu and into the same mission again (the player: after 10 RETRYs):
-LEAVE -> lobby -> PLAY -> MISSIONS -> map -> OBJECTIVES: game mode -> difficulty -> REWARDS on -> CREATE -> START.
+LEAVE -> lobby -> PLAY -> MISSIONS -> map -> OBJECTIVES: game mode -> difficulty -> REWARDS on -> CREATE -> MODIFIERS
+(only when some were chosen in the window, modifiers.py) -> START.
 Nothing is clicked blindly: every step first looks which page is open (gold buttons by colour, their places never change;
 the rest by reading a few narrow spots) and after CREATE map and difficulty are read once more before START.
 The same way back when the connection was lost (offline.py): Reconnect -> SELECT under SLOT A (slots.py) -> PLAY -> NO to
@@ -8,7 +9,7 @@ import time
 
 import numpy as np
 
-from . import log, slots, vision
+from . import log, modifiers, slots, vision
 from .inputs import RobloxNotInFront
 
 ROW = .8056                    # the gold buttons at the bottom of every panel
@@ -20,7 +21,7 @@ PAGES = {                      # which buttons are there (centres) -> which page
 }
 LEAVE_END = (.3925, .7833)     # on the panel after the mission
 OBJECTIVES, CREATE = (.4113, ROW), (.509, ROW)
-LEAVE_ROOM, START, MODE_BACK = (.4014, ROW), (.599, ROW), (.4113, ROW)
+LEAVE_ROOM, START, MODE_BACK, MODIFIERS = (.4014, ROW), (.599, ROW), (.4113, ROW), (.5, ROW)
 PLAY, MISSIONS, GEAR_UP = (.873, .853), (.22, .58), (.045, .077)
 TITLE_PLAY, LOBBY_CARD = (.5, .565), (.408, .5)
 REWARDS, REWARDS_ON = (.4113, .566), [.385, .553, .055, .026]  # the switch under REWARDS (luck rates): gold = on
@@ -79,16 +80,19 @@ class Menu:
         self.log = log.get()
         self.layout = getattr(getattr(inp, "capture", None), "layout", None)
         self.lost = None           # since when the connection is gone, until a page of the game is there again
+        self.modifiers = modifiers.Modifiers(self)
         self.begin()
 
     def begin(self, out=False, joining=False):
         """out = we are out of the mission already (the connection was lost). joining = the game is just being opened."""
         self.started = False       # START was pressed: only the loading of the mission is left
+        self.made = None           # what was chosen in the window when START was pressed
         self.in_menu = out         # LEAVE worked, we are out of the mission
         self.rejoins = 0           # how often Reconnect was pressed in a row
         self.rejoining = joining   # Reconnect was pressed and we are not in the lobby yet: it asks for the slot
         self.slot = None           # where the SELECT button of our slot is
         self.mode_set = None       # the map for which the game mode is chosen
+        self.modifiers.begin()
         self.seen, self.unread, self.blind = None, 0, 0
         self.clicks = {}           # what was clicked how often since the last new page
         self.at = -99.0
@@ -297,7 +301,8 @@ class Menu:
         self._click("MISSIONS", MISSIONS)
 
     def on_modifiers(self, frame):
-        self._click("BACK", (.5, ROW))
+        if self.modifiers.step(frame):
+            self._click("BACK", MODIFIERS)
 
     def _unread(self, what):
         """Something could not be read: look again a few times. True = still not, give up on it."""
@@ -332,6 +337,7 @@ class Menu:
         if m.get("menu_rewards", True) and vision._gold(frame, REWARDS_ON).astype(bool).mean() < .5 \
                 and self.clicks.get("REWARDS", 0) < 2:
             return self._click("REWARDS", REWARDS, .8)
+        self.modifiers.begin()      # a new room
         self._click("CREATE (%s, %s, %s)" % (m["map"], m["mode"], want or "difficulty as it is"), CREATE, 1.5)
 
     def _map_point(self, frame):
@@ -376,5 +382,14 @@ class Menu:
             self.log.warning("menu: this is %s %s, not what we want -> out again", shown, level)
             self.mode_set = None
             return self._click("LEAVE this room", LEAVE_ROOM)
+        if modifiers.wanted(self.cfg) is not None and not self.modifiers.done:
+            if self.modifiers.opened and time.monotonic() - self.at < 4:   # it needs a moment to open
+                return self.safety.sleep(.2)
+            if self.modifiers.opened < 4:
+                self.modifiers.opened += 1
+                return self._click("MODIFIERS", MODIFIERS)
+            self.log.warning("menu: the list of modifiers does not open -> going on without")
+            self.modifiers.done = True
+        self.made = modifiers.chosen(self.cfg)
         self._click("START (%s, %s)" % (shown or "?", level or "?"), START, .5)
         self.started = True
