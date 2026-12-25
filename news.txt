@@ -1,1 +1,1 @@
-With an injury it presses HEAL after the mission, for a bit of gold, and then goes on.
+The titan form starts its moves when most titans stand at its feet, or when your health is below 40 %.
