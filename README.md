@@ -45,6 +45,8 @@ When Roblox loses the connection it presses Reconnect, selects slot A and goes b
 (another slot: `rejoin_slot` in config.json).
 A mission that is not done in time (Outskirts 4 minutes, Breach 6) is restarted: it closes Roblox, opens the game again and goes the
 same way (Settings > Restart after).
+With an injury (more damage taken, slower health) there is a HEAL button below the end panel: it heals that for a bit of gold and
+then goes on. To leave injuries alone, set `heal` to `false` in config.json.
 
 ## Updates
 

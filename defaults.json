@@ -112,6 +112,8 @@
     "restart_minutes": 4,
     "place_id": 13379208636,
     "restart_comment": "A mission that is not done after restart_minutes: close Roblox, open the game place_id again, then the same way as after a lost connection. 0 = never. Remembered per macro.",
+    "heal": true,
+    "heal_comment": "true = when there is a HEAL button below the end panel (an injury: more damage taken, slower health) it is healed for a bit of gold before RETRY or LEAVE. false = never.",
     "loaded_seconds": 2.0,
     "loaded_comment": "After RETRY: the bars, the gear and the objectives must have been on screen this long before it starts.",
     "reload_seconds": 90
