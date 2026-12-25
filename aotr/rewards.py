@@ -67,7 +67,8 @@ def _fragments(part, side):
 
 def boxes(frame):
     """[(x, y, w, h)] in pixels: the gold frames below OBTAINED, in reading order."""
-    x0, y0, x1, y1 = vision.region_px(frame.shape, BOXES)
+    up = vision.end_higher(frame) or 0      # with a HEAL button below it the panel stands higher
+    x0, y0, x1, y1 = vision.region_px(frame.shape, [BOXES[0], BOXES[1] - up, *BOXES[2:]])
     hsv, side, found = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV), .068 * frame.shape[0], []
     # the middle of a frame is paler: on a smaller screen it falls apart there, so then a second look that is less strict
     for least in ((14, 90, 150), (12, 40, 105)):

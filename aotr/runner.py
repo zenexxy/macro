@@ -500,7 +500,9 @@ class Runner:
             self._enter("LOADING")
         elif now - self.state_since > 5 and now - r["at"] > 3:  # another panel than we know: read the text
             r["at"] = now
-            if self._click_word(frame, "end_panel", "RETRY"):
+            found = self._click_word(frame, "end_panel", "RETRY")
+            self.log.info("the end panel looks different, RETRY %s", "found by its text" if found else "not found")
+            if found:
                 r["clicks"] += 1
         else:
             self.safety.sleep(.1)
@@ -509,10 +511,11 @@ class Runner:
         r["at"], r["clicks"] = time.monotonic(), r["clicks"] + 1
         if r["clicks"] in (1, 4):
             log.save_frame(frame, "end", ext="jpg", keep=10)
-        if self.inp.click_at(*vision.RETRY_POINT, sure=True) is False:
+        point = vision.end_point(frame, vision.RETRY_POINT)
+        if self.inp.click_at(*point, sure=True) is False:
             self.log.info("shift lock holds the cursor in the middle -> switching it off for the click")
             self.inp.tap(self.cfg["keys"]["lock"])
             self.safety.sleep(.3)
-            self.inp.click_at(*vision.RETRY_POINT)
+            self.inp.click_at(*point)
         self.log.info("clicked RETRY%s", "" if r["clicks"] == 1 else " again (%d)" % r["clicks"])
 

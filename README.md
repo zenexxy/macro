@@ -17,7 +17,7 @@ This macro has been tested much less than Outskirts Skirmish.
 5. It skips the cutscene, transforms on the roof of the headquarters, jumps off and finishes the waves as the Colossal titan.
 6. It presses RETRY and starts over. A mission that is not done after 6 minutes is restarted.
 
-To use it: tab **Macro**, choose **Shiganshina Breach**, and set up the first mission in the game with the map Shiganshina and the mode Breach. Just stand where the mission starts.
+To use it: page **Fight**, choose **Shiganshina Breach**, and set up the first mission in the game with the map Shiganshina and the mode Breach. Just stand where the mission starts.
 
 ## Where to find it in the code
 
@@ -43,22 +43,24 @@ For the desktop, right-click it and make a shortcut. The file itself has to stay
 
 - In the game: **Hook Assist, Lock On and Nape Assist on**, transformation on slot 1, thunder spears.
 - Leave Roblox full screen or maximised, and don't cover it. Any screen size, shape and Windows display scaling is fine: when it starts, the macro looks how big Roblox is and where the game draws its bars and buttons there. It never changes the Roblox window.
-- Set up the first mission yourself (map, mode, difficulty, modifiers). The macro takes over once you are in the mission. Or tick **Set up the first mission too** in the tab **Mission** and press START in the lobby.
+- Set up the first mission yourself (map, mode, difficulty, modifiers). The macro takes over once you are in the mission. Or turn on **Set up the first mission too** on the page **Mission** and press START in the lobby.
 
 ## The window
 
-- **START** (or **F6** in the game) starts. **STOP** or **F12** stops at once and lets go of every key. It pauses by itself when Roblox is not in front. You can choose other keys in the settings.
+The pages are on the left, and the status and the button START / STOP stay in sight on all of them. Every change is saved right away.
+
+- **START** (or **F6** in the game) starts. **STOP** (the same button) or **F12** stops at once and lets go of every key. It pauses by itself when Roblox is not in front. You can choose other keys in the settings.
 - **Overlay**: while it runs, a strip at the top of the game shows what the macro is doing, the runtime, how many missions were completed and failed, and what they gave: gold, scrolls, fragments, mythical and legendary perks and gems, counted since START. A `+` means that something could not be read, so it is at least that much, and `~` that it is about that much. Clicks go through it.
-- **Home**: status, runs, time and a short list of what happened.
-- **Macro**: which macro, which route it flies to gather the titans (Outskirts Skirmish), which skills in which order, from which range each skill of the combo is used (Range, right under the skill: 1 is the first skill of the combo, 2 the second, and so on), and at how much percent it transforms. **Close** goes down until it is right above the titans first (for skills that hit around you), **Medium** comes a bit closer when it is high up, **Long** uses the skill from high up too.
-- **Mission**: the difficulty and the modifiers. The macro sets them on its way through the menu. When you change them, it leaves to the menu after the mission that is running and starts the new one. **Choose the modifiers** off: they stay as they are in the game. On: exactly the ticked ones are on, all others off. The fight is made for missions without modifiers, so watch the first runs when you turn some on. With **No Skills** it can't win, because it fights with skills.
-- **Webhook**: paste the link of a Discord webhook, and after every run it sends what you got and how long the macro has been running. Keep that link to yourself: whoever has it can post in your channel. **Send logs** puts the settings, the newest logs and pictures of the Roblox window into one file (under 10 MB) and sends it there, so everybody in that channel can open it.
-- **Settings**: the keys for start and stop, the overlay, after how many runs it stops (0 = never), at which retry it leaves to the menu instead and starts the mission again from there (rejoining, or STOP and START within 30 minutes, does not start the count over), and **updates**.
+- **Home**: the status, what the missions gave since START, and a short list of what happened.
+- **Fight**: which macro, which route it flies to gather the titans (Outskirts Skirmish), which skills in which order, from which range each skill of the combo is used (click on the range below its number), and at how much percent it transforms. **Close** goes down until it is right above the titans first (for skills that hit around you), **Medium** comes a bit closer when it is high up, **Long** uses the skill from high up too.
+- **Mission**: the difficulty and the modifiers. The macro sets them on its way through the menu. When you change them, it leaves to the menu after the mission that is running and starts the new one. **Choose the modifiers** off: they stay as they are in the game. On: exactly the chosen ones are on, all others off. The fight is made for missions without modifiers, so watch the first runs when you turn some on. With **No Skills** it can't win, because it fights with skills.
+- **Discord**: paste the link of a Discord webhook, and after every run it sends what you got and how long the macro has been running. Keep that link to yourself: whoever has it can post in your channel. **Send logs** puts the settings, the newest logs and pictures of the Roblox window into one file (under 10 MB) and sends it there, so everybody in that channel can open it.
+- **Settings**: the keys for start and stop, the overlay (**Status over the game**), after how many missions it stops, at which retry it leaves to the menu instead and starts the mission again from there (rejoining, or STOP and START within 30 minutes, does not start the count over), and **updates**.
 
 When Roblox loses the connection it presses Reconnect, selects slot A and goes back into the same mission
 (another slot: `rejoin_slot` in config.json).
 A mission that is not done in time (Outskirts 4 minutes, Breach 6) is restarted: it closes Roblox, opens the game again and goes the
-same way (Settings > Restart a mission after).
+same way (Settings > Restart after).
 
 ## Updates
 
@@ -66,4 +68,4 @@ same way (Settings > Restart a mission after).
 
 ## When something goes wrong
 
-Press **Open logs** in the settings, or **Webhook > Send logs** to get them as one file in Discord. Every run has its own log there, with pictures of the moments when it got stuck. Tick **Save debug pictures** for more of them; leave it off on a slow PC. The settings of the macro itself are in `config.json`, with a comment for each. To start again with the original ones, delete `config.json`.
+Press **Open logs** in the settings, or **Discord > Send logs** to get them as one file in Discord. Every run has its own log there, with pictures of the moments when it got stuck. Turn on **Save debug pictures** for more of them; leave it off on a slow PC. The settings of the macro itself are in `config.json`, with a comment for each. To start again with the original ones, delete `config.json`.

@@ -1126,27 +1126,54 @@ def hud_visible(frame):
         return False
     best = max(bar_fill(frame, _REGIONS["health_bar"], _BARS["health_bar"]) or 0,
                bar_fill(frame, _REGIONS["middle_bar"], _BARS["middle_bar"]) or 0)
-    return best >= 0.4
+    # an end panel that stands higher leaves the place of the health bar free, and a red sky there looks like a full bar
+    return best >= 0.4 and not _end_raised(frame)
 
 
-# the three gold buttons of the end panel (LEAVE, MODIFIERS, RETRY): left and right edge. Always in the same place
+# the three gold buttons of the end panel (LEAVE, MODIFIERS, RETRY): left and right edge
 END_BUTTONS = ((.3425, .4425), (.45, .55), (.5575, .6575))
-RETRY_POINT = (.6075, .7833)
+RETRY_POINT, LEAVE_POINT = (.6075, .7833), (.3925, .7833)
+# With an injury there is a HEAL button below the panel, and all of it stands .027 higher (2026-12-25 05:10: RETRY was not
+# found and the macro stopped). The usual place comes first, then a bit higher each time
+END_HIGHER = (0, .009, .018, .027, .036, .045, .054)
+
+
+def _end_at(frame, up):
+    """Do the three gold buttons of the end panel stand this much higher than usual?"""
+    gold = 0
+    for i, (a, b) in enumerate(END_BUTTONS):
+        gold += .75 < float((_gold(frame, [a + .006, .769 - up, b - a - .012, .028]) > 0).mean()) < .96
+        if gold < i:        # two of the three are needed
+            return False
+    panel = crop(frame, [.31, .745 - up, .38, .012]).max(axis=2)  # dark panel right above them, not fire
+    return float(np.percentile(panel, 90)) <= 110
+
+
+def _end_raised(frame):
+    """Does the end panel stand higher than usual? This is asked for every picture of a fight, so first only one thin
+    line, which goes through the buttons at every height of END_HIGHER (0.02 ms)."""
+    line = _gold(frame, [END_BUTTONS[0][0], .759, END_BUTTONS[2][1] - END_BUTTONS[0][0], .003])
+    return float((line > 0).mean()) > .25 and any(_end_at(frame, up) for up in END_HIGHER[1:])
+
+
+def end_higher(frame):
+    """How much higher than usual the panel after a mission stands (0 = the usual place), None = it is not there."""
+    return None if hud_visible(frame) else next((up for up in END_HIGHER if _end_at(frame, up)), None)
+
+
+def end_point(frame, point):
+    """Where RETRY_POINT or LEAVE_POINT is on this picture."""
+    return point[0], point[1] - (end_higher(frame) or 0)
 
 
 def end_screen(frame):
     """The panel after a mission, by colour only (1 ms, no OCR, which missed the buttons on some pictures).
     None = not there, "ready" = RETRY can be pressed, "starting" = it was pressed: green STARTING (4s).
     A button turns dark while the cursor is on it, so two gold ones are enough. On 615 saved pictures never wrong."""
-    if hud_visible(frame):
+    up = end_higher(frame)
+    if up is None:
         return None
-    gold = [float((_gold(frame, [a + .006, .769, b - a - .012, .028]) > 0).mean()) for a, b in END_BUTTONS]
-    if sum(.75 < g < .96 for g in gold) < 2:
-        return None
-    panel = crop(frame, [.31, .745, .38, .012]).max(axis=2)  # dark panel right above them, not fire
-    if float(np.percentile(panel, 90)) > 110:
-        return None
-    retry = cv2.cvtColor(crop(frame, [END_BUTTONS[2][0], .766, .1, .034]), cv2.COLOR_BGR2HSV)
+    retry = cv2.cvtColor(crop(frame, [END_BUTTONS[2][0], .766 - up, .1, .034]), cv2.COLOR_BGR2HSV)
     return "starting" if float((cv2.inRange(retry, (40, 80, 80), (90, 255, 255)) > 0).mean()) > .04 else "ready"
 
 
