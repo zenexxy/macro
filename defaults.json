@@ -175,7 +175,11 @@
     "skip_cutscene": "e"
   },
   "safety": {
+    "start_key": "f6",
     "stop_key": "f12",
+    "keys_comment": "The keys that start and stop the macro, also while Roblox is in front. Choose them in the window (Settings).",
+    "overlay": true,
+    "overlay_comment": "true = the strip at the top of the game: what the macro is doing, runtime, missions and what they gave.",
     "pause_when_roblox_not_in_front": true,
     "max_consecutive_failures": 3,
     "stall_seconds": 60,

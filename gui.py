@@ -1,6 +1,7 @@
 """AOTR Macro - window with Start / Stop (double-click "AOTR Macro.exe").
 
-Start (or F6 while in Roblox) runs the same farm as ``py main.py run``; Stop or F12 ends it.
+Start (or its key while in Roblox) runs the same farm as ``py main.py run``; Stop or its key ends it. While it runs, a strip
+over the game says what it is doing (aotr/overlay.py).
 The macro still only looks at the screen and presses keys like you would.
 """
 import json
@@ -31,13 +32,15 @@ except ImportError as exc:  # pyw has no console: say it in a box
                          "py -m pip install -r requirements.txt")
     sys.exit(1)
 
-from aotr import capture, config, log, rewards, sendlogs, update, vision  # noqa: E402
+from aotr import capture, config, log, overlay, rewards, sendlogs, update, vision  # noqa: E402
+from aotr.inputs import SCAN  # noqa: E402
 from aotr.menu import DIFFICULTIES  # noqa: E402
+from aotr.safety import VK  # noqa: E402
 
 IS_WINDOWS = sys.platform == "win32"
 ACCENT, BG, PANEL, FG, MUTED = "#e0a526", "#16181d", "#20232b", "#e8e8e8", "#8b90a0"
 GREEN, RED = "#2f9e44", "#c92a2a"
-VK_F6 = 0x75
+KEYS = {"start_key": ("Start key", "f6"), "stop_key": ("Stop key", "f12")}      # in config.json -> name, what it is at first
 NO_SLOT, COMBO_LENGTH = "–", 5
 ONE_ROUTE = "Only one"      # shown when the macro has no routes to choose from
 # key in config.json -> its name in the window and the slots to choose from (1 on the gear is the transformation)
@@ -108,6 +111,13 @@ class App:
         self.stop_wanted = False    # STOP pressed before there was anything to stop yet
         self.started_at = None
         self.cfg = config.load()
+        self.choosing = None        # "start_key" or "stop_key" while waiting for a key to be pressed
+        self.keys_from = 0.0        # no key starts the macro before this moment: it was just chosen
+        self.totals = self.doing = None     # of the strip over the game, new with every START
+        self.strip = None
+        self.strip_until = None     # after a stop: when the strip goes away
+        self.strip_failed = False
+        self.last_seen = None       # (window of Roblox, runs, seconds) of the last picture
         self._build()
         self._load_settings()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -154,7 +164,8 @@ class App:
         head = ttk.Frame(r)
         head.pack(fill="x", padx=16, pady=(14, 6))
         ttk.Label(head, text="AOTR Macro", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(head, text="F6 starts  ·  F12 stops", style="Sub.TLabel").pack(anchor="w")
+        self.keys_var = tk.StringVar()
+        ttk.Label(head, textvariable=self.keys_var, style="Sub.TLabel").pack(anchor="w")
 
         btns = tk.Frame(r, bg=BG)
         btns.pack(fill="x", padx=16, pady=4)
@@ -287,6 +298,16 @@ class App:
         number(runs, 2, "Leave to menu at retry (0 = never)", self.menu_var, 0, 1000, 1)
         number(runs, 3, "Restart a mission after (minutes, 0 = never)", self.long_var, 0, 60, 1)
         save_button(sett)
+        keys = panel(sett)
+        self.key_btns = {}
+        for i, (key, (label, _)) in enumerate(KEYS.items()):
+            ttk.Label(keys, text=label, style="Panel.TLabel").grid(row=0, column=2 * i, sticky="w", padx=(0 if i == 0 else 20, 8))
+            self.key_btns[key] = ttk.Button(keys, width=12, command=lambda key=key: self.choose_key(key))
+            self.key_btns[key].grid(row=0, column=2 * i + 1, sticky="w")
+        self.strip_var = tk.BooleanVar()
+        ttk.Checkbutton(keys, text="Show the overlay in the game", variable=self.strip_var,
+                        command=self.choose_strip).grid(row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        self.root.bind("<KeyPress>", self._key_pressed, add="+")
         tools = panel(sett)
         self.frames_var = tk.BooleanVar()
         ttk.Checkbutton(tools, text="Save debug pictures", variable=self.frames_var).grid(row=0, column=0, columnspan=4, sticky="w")
@@ -429,6 +450,8 @@ class App:
         self.long_var.set("%g" % self.cfg["mission"].get("restart_minutes", 0))
         self.difficulty_var.set(str(self.cfg["mission"].get("difficulty", "")).title())
         self.frames_var.set(bool(self.cfg["safety"].get("save_debug_frames", True)))
+        self.strip_var.set(self._strip_wanted())
+        self._show_keys()
         self.gather_var.set(bool(self.cfg["combat"].get("gather", True)))
         for key, boxes in self.combo_vars.items():
             combo = [str(x) for x in self.cfg["keys"].get(key, [])]
@@ -478,14 +501,83 @@ class App:
             self.say("Settings saved")
         return True
 
+    # ------------------------------------------------------- keys and overlay
+    def _key(self, key):
+        """The name of the key that starts or stops the macro."""
+        name = str(self.cfg["safety"].get(key, "")).lower()
+        return name if name in VK else KEYS[key][1]
+
+    def _show_keys(self):
+        for key, button in self.key_btns.items():
+            button.configure(text="Press a key..." if key == self.choosing else self._key(key).upper())
+        self.keys_var.set(f"{self._key('start_key').upper()} starts  ·  {self._key('stop_key').upper()} stops")
+
+    def choose_key(self, key):
+        """The button of a key: the next key that is pressed is the new one. Escape or a second click = as it was."""
+        self.choosing = None if self.choosing == key else key
+        self._show_keys()
+        if self.choosing:
+            self.root.focus_set()   # a space would press the button again
+
+    def _key_pressed(self, event):
+        key = self.choosing
+        if key is None:
+            return None
+        self.keys_from = time.monotonic() + .5
+        name = next((n for n, number in VK.items() if number == event.keycode), None)
+        other = next(k for k in KEYS if k != key)
+        if event.keysym == "Escape":
+            self.choosing = None
+        elif name is None or name in SCAN:
+            self.say("The macro presses that key itself, take another one" if name else "That key does not work here, take another one", "warn")
+        elif name == self._key(other):
+            self.say(f"{name.upper()} is the {KEYS[other][0].lower()} already", "warn")
+        else:
+            self.choosing = None
+            self._keep_safety(key, name)
+            if key == "stop_key" and self.safety:
+                self.safety.use_key(name)   # the running macro too
+            self.say(f"{KEYS[key][0]}: {name.upper()}")
+        self._show_keys()
+        return "break"
+
+    def choose_strip(self):
+        self._keep_safety("overlay", bool(self.strip_var.get()))
+        self.say("Overlay on" if self.strip_var.get() else "Overlay off")
+
+    def _strip_wanted(self):
+        return bool(self.cfg["safety"].get("overlay", True))
+
+    def _keep_safety(self, key, value):
+        """Save this one setting right away. The other boxes of the window wait for their Save button."""
+        cfg = config.load()
+        cfg["safety"][key] = self.cfg["safety"][key] = value
+        self._write_config(cfg)
+
+    def _draw_strip(self):
+        """What the macro is doing and what it got, over the game. Only while Roblox is in front."""
+        rn = self.runner
+        if rn is not None:
+            self.last_seen = rn.cap.hwnd, rn.runs, time.monotonic() - self.started_at
+        if self.doing is None or self.last_seen is None or not IS_WINDOWS or not self._strip_wanted() \
+                or self.strip_until is not None and time.monotonic() > self.strip_until:
+            return self.strip and self.strip.hide()
+        hwnd, runs, seconds = self.last_seen
+        rect = capture.client_rect(hwnd) if capture.roblox_in_front(hwnd) else (0, 0, 0, 0)
+        if rect[3] < 400:
+            return self.strip and self.strip.hide()
+        if self.strip is None:
+            self.strip = overlay.Strip(self.root)
+        self.strip.show(rect, self.doing.text(rn), overlay.STOPPED if rn is None else overlay.GOING, self.totals.cells(runs, seconds))
+
     # ------------------------------------------------------------- start/stop
     def _watch_start_key(self):
         import ctypes
         get = ctypes.windll.user32.GetAsyncKeyState
         was = False
         while True:
-            down = bool(get(VK_F6) & 0x8000)
-            if down and not was:
+            down = bool(get(VK[self._key("start_key")]) & 0x8000)
+            if down and not was and self.choosing is None and time.monotonic() > self.keys_from:
                 self.root.after(0, lambda: self.start(from_hotkey=True))
             was = down
             time.sleep(0.05)
@@ -507,6 +599,9 @@ class App:
         self.vars["status"].set("Starting")
         self.started_at = time.monotonic()
         self.stop_wanted = False
+        self.totals = overlay.Totals()
+        self.doing = overlay.Doing(self.totals)
+        self.last_seen = self.strip_until = None
         self.worker = threading.Thread(target=self._run, daemon=True)
         self.worker.start()
 
@@ -525,7 +620,7 @@ class App:
             cfg = config.load()
             vision.set_regions(cfg)
             qh = QueueHandler(self.logq)
-            lg = log.setup(cfg["safety"]["log_dir"], extra_handlers=[qh])
+            lg = log.setup(cfg["safety"]["log_dir"], extra_handlers=[qh, self.doing])
             from aotr.inputs import Input
             from aotr.runner import Runner
             from aotr.safety import EmergencyStop, Safety
@@ -539,11 +634,12 @@ class App:
             if not cap.refresh():
                 lg.error("No Roblox window found.")
                 return
-            self.safety = Safety(cfg["safety"]["stop_key"])
+            self.safety = Safety(self._key("stop_key"))
             if self.stop_wanted:
                 self.safety.request_stop("Stop button")
             inp = Input(self.safety, cap)
             runner = Runner(cfg, cap, inp, self.safety, reader)
+            runner.rewards.on_read = self.totals.add
             self.runner = runner
             try:
                 self.safety.sleep(1.0)  # let Roblox come to the front
@@ -565,6 +661,15 @@ class App:
 
     def _stopped(self):
         self.runner_last = self.runner
+        why = getattr(self.safety, "reason", "")
+        if self.runner is not None:
+            self.last_seen = self.runner.cap.hwnd, self.runner.runs, time.monotonic() - self.started_at
+            told = self.totals.summary(self.runner.runs)
+            if told:
+                self.say(told)
+        self.doing.last = (activity(f"STOPPED: {why}") or "").split("\x00")[-1] or "Stopped", 0
+        if why in ("Stop button", "stop key pressed"):
+            self.strip_until = time.monotonic() + 15    # you stopped it: out of the way soon. By itself: it stays there
         self.runner = None
         self.safety = None
         self.start_btn.configure(state="normal", bg=GREEN)
@@ -656,7 +761,7 @@ class App:
             from aotr.inputs import Input, RobloxNotInFront
             from aotr.safety import EmergencyStop, Safety
             from aotr.start import Start
-            safety = Safety(self.cfg["safety"]["stop_key"])
+            safety = Safety(self._key("stop_key"))
             try:
                 time.sleep(2)
                 cap = capture.WindowCapture()
@@ -771,6 +876,12 @@ class App:
             self.vars["runs"].set(f"{rn.runs} / {most}" if most else str(rn.runs))
             secs = int(time.monotonic() - self.started_at)
             self.vars["time"].set(f"{secs // 3600}:{secs // 60 % 60:02d}:{secs % 60:02d}")
+        try:
+            self._draw_strip()
+        except Exception as exc:    # the window goes on without it
+            if not self.strip_failed:
+                self.strip_failed = True
+                logging.getLogger("aotr").warning("overlay: %s: %s", type(exc).__name__, exc)
         self.root.after(250, self._poll)
 
     def on_close(self):
