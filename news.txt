@@ -1,1 +1,1 @@
-The titan form starts its moves when most titans stand at its feet, or when your health is below 40 %.
+A flash of fire no longer makes the titan form start its combo all over again.

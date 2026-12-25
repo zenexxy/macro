@@ -79,6 +79,7 @@ class Combat:
         self._no_effect = 0         # boosts / flips in a row that did nothing
         self._grab = None           # a titan holds us: {since, keys, pics, pic_at, flip_at}
         self._odd_form = None       # titan form seen without the shift key, since then
+        self._odd_gear = None       # the gear seen in titan form: since when, and that picture
         self._blank_since = None    # the fight HUD is gone since then (cutscene, dead, black screen)
         self._seen_hud = False
         self._sure = 0              # pictures in a row with the crosshair on our close titan
@@ -223,22 +224,32 @@ class Combat:
         self.last_action = self._tick(frame)
         return self.last_action
 
-    def _believe(self, form):
+    def _believe(self, form, frame):
         """Titan form only after we pressed the shift key. A half drawn picture without the gold frames looked like it
-        once (2026-12-22 00:12). If you shifted yourself: believed after 3 s."""
+        once (2026-12-22 00:12). If you shifted yourself: believed after 3 s.
+        And the gear only after a second of it: the fire of a Colossal move looked like its gold frames for up to .6 s, in every
+        third mission on one PC, and the combo waited and began once more (2026-12-25)."""
         now = time.monotonic()
-        if form != "titan" or self.form == "titan" or self._shifting is not None:
+        if self.form == "titan" and form == "gear":
+            self._odd_gear = self._odd_gear or (now, frame.copy())
+            return form if now - self._odd_gear[0] > 1 else "titan"
+        if self._odd_gear and form == self.form == "titan":
+            self.log.info("  the fire looked like the gear for a moment (%.1f s) -> still the titan", now - self._odd_gear[0])
+            log.save_frame(self._odd_gear[1], "screen_fire", ext="jpg", keep=3)
+        self._odd_gear = None
+        early = self._shifting is not None and now - self._shifting < 14    # it takes 16 s and more: this is only the explosion
+        if form != "titan" or self.form == "titan" or self._shifting is not None and not early:
             self._odd_form = None
             return form
         self._odd_form = self._odd_form or now
-        if self._shifted:  # it was over already; the gear bars only hide for a moment (02:16 to 02:18: 17 times)
+        if self._shifted or early:  # it was over already; the gear bars only hide for a moment (02:16 to 02:18: 17 times)
             return form if now - self._odd_form > 1.5 else self.form
         return form if now - self._odd_form > 3 else None
 
     def _tick(self, frame):
         self.last_hud = hud = self.read_hud(frame)
         self.update_phase(frame)
-        form = self._believe(vision.player_form(frame, self.cfg))
+        form = self._believe(vision.player_form(frame, self.cfg), frame)
         if form is None:  # no fight HUD: cutscene, black screen or the end panel - hands off
             self._stop_moving()
             self.last_titans = 0
