@@ -4,7 +4,7 @@ After ``max_consecutive_failures`` in a row the macro stops safely instead of gu
 import threading
 import time
 
-from . import capture, log, rejoin, retries, rewards, vision
+from . import capture, log, modifiers, rejoin, retries, rewards, vision
 from .combat import Combat
 from .inputs import RobloxNotInFront
 from .menu import Menu
@@ -45,6 +45,7 @@ class Runner:
         self._counted_end = None
         self._retry = {"clicks": 0, "at": -99.0, "starting": False}
         self.retries = retries.load()   # RETRYs since the last LEAVE. A rejoin in between does not count as one
+        self._played = modifiers.played() or modifiers.chosen(cfg)     # difficulty and modifiers of the mission that is running
         self.offline = Offline(cfg, reader)
         self.menu = Menu(cfg, inp, safety, reader, self.offline)
         self._menu_tries = 0
@@ -192,6 +193,9 @@ class Runner:
                 self._count_retries(0)
             elif self.retries:
                 self.log.info("rejoined, that does not count: %d of %d RETRYs until the menu", self.retries, every)
+            if self.menu.started and self.menu.made:
+                self._played = self.menu.made
+                modifiers.keep_played(self._played)
             self._ok()
             self._reloading = now if self.menu.started else None
             self.state_since = now
@@ -439,10 +443,14 @@ class Runner:
                 return  # that was the last one you asked for: no RETRY
             every = self.cfg["mission"].get("menu_after_retries", 0)
             # at the 10th retry LEAVE instead of RETRY, not one mission later (the player, 2026-12-23: "it doesn't leave at retry 10")
-            if every and self.retries + 1 >= every:
+            other = modifiers.chosen(self.cfg) != self._played
+            if every and self.retries + 1 >= every or other:
                 self._report_rewards(wait=True)
                 self.log.info("run %d finished: %s", self.runs, self.reader.text(frame, self.cfg["regions"]["end_panel"]))
-                self.log.info("retry %d of %d is due -> LEAVE, back to the menu and into the same mission again", min(self.retries + 1, every), every)
+                if other:
+                    self.log.info("another difficulty or other modifiers were chosen -> LEAVE, and through the menu into that mission")
+                else:
+                    self.log.info("retry %d of %d is due -> LEAVE, back to the menu and into the same mission again", min(self.retries + 1, every), every)
                 self._count_retries(0)
                 self._menu_tries = 0
                 self.menu.begin()
