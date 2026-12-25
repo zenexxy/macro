@@ -16,6 +16,8 @@ import math
 import random
 import time
 
+import numpy as np
+
 from . import compass, config, gate, log, vision
 from .calibrate import UP_DOWN, focal
 from .height import Height
@@ -122,6 +124,8 @@ class Combat:
         self._titan_since = None    # since when we are in titan form
         self._crowd = (0, -99.0)    # most titans around our titan so far, and when that was
         self._titan_moves = 0       # moves used in titan form
+        self._combo_begun = False   # the first of them was used in this mission
+        self._stack_reset()
         self._used = {}             # when each of them was used last
         self._crowds = []           # how many stood there in the last few pictures: one odd picture does not count
         self._hunt = None           # going to a titan that is left far away: {since, turns, yaw, seen}
@@ -262,6 +266,7 @@ class Combat:
             self._titan_since, self._crowd, self._titan_moves = time.monotonic(), (0, time.monotonic()), 0
             self._used = {}
             self._crowds, self._hunt = [], None
+            self._stack_reset()
             if self.kills.left is not None:
                 self.log.info("  %d of %d titans killed so far", self.kills.done, self.kills.all)
             self._below_at = time.monotonic()
@@ -863,8 +868,8 @@ class Combat:
 
     # -- titan form ------------------------------------------------------------
     def _titan_form(self, frame):
-        """The Colossal titan: camera steeply down, stand still for titan_first_seconds so that the titans come together,
-        then the first move. After that the moves of the combo titan_skills one after the other, each as soon as the game
+        """The Colossal titan: camera steeply down, stand still until most of the titans are stacked at the feet
+        (_combo_due), then the first move. After that the moves of the combo titan_skills one after the other, each as soon as the game
         takes it, until all titans are gone. (Until 2026-12-22 it counted the titans around the feet and waited for a
         crowd: in the smoke it saw 0 and waited up to 11 s between two moves, or stomped at once with nobody there.)"""
         now = time.monotonic()
@@ -880,6 +885,7 @@ class Combat:
             self._feet_at = now
         if crowd > self._crowd[0]:
             self._crowd = (crowd, now)
+        due = self._titan_moves > 0 or self._combo_due(frame, now, titans, crowd)    # before the camera turns any further
         if self._hunt or self._far_off(now, titans):
             # The moves go on while it looks for the last ones and walks to them (until 2026-12-22 they stopped here for
             # good when no titan was recognised). On the way to one that it sees it saves them a little.
@@ -902,7 +908,7 @@ class Combat:
             turn = 0 if crowd >= 4 and abs(turn) < math.radians(40) and not ahead else turn
             if max(abs(turn), abs(tilt)) > math.radians(3):
                 self._turn(.7 * turn, .7 * tilt, focal(frame.shape[0]))
-        if self._titan_moves == 0 and now - self._titan_since < self.c.get("titan_first_seconds", 10):
+        if not due:
             self._stop_moving()
             if t is None and now - self._crowd[1] > 2:  # nobody on this side: look the other way
                 self._crowd = (self._crowd[0], now)
@@ -931,6 +937,78 @@ class Combat:
             return "aim"
         return self._no_target(frame)
 
+    def _stack_reset(self):
+        """What _combo_due remembers, new with every titan form."""
+        self._due = False           # the first move may start
+        self._weak = 0              # readings in a row with too little health
+        self._sights = []           # how many titans were in sight in the last few pictures, wherever they stand
+        self._marks = []            # how many of their marks were around the feet the last few times
+        self._stack = 0             # most titans around the feet so far, seen in several pictures
+        self._marks_at = self._stack_said = -99.0
+
+    def _combo_due(self, frame, now, titans, crowd):
+        """Colossal, before the first move: start the combo now? As soon as most of the titans that are left stand around the
+        feet, or the health is low, whichever comes first. (The night of 2026-12-22 waited for half of them as well: 46 of 71
+        times they were there after 6.7 to 13.1 s.) What counts is the most so far: standing in one heap they hide each other.
+        Not in the first titan_stack_least seconds: the slots come up, the camera turns down and nobody is there yet.
+        And not for ever: titan_stack_seconds at most, and only titan_first_seconds when they can't be counted here, when just
+        a few are left or when the combo was already running (the titan form was not recognised for a moment)."""
+        if self._due:
+            return True
+        waited, left = now - self._titan_since, self.kills.left
+        health = self._health(frame)
+        if health is not None:
+            self._weak = self._weak + 1 if health < self.c.get("titan_stack_health", .4) else 0
+        self._sights = (self._sights + [sum(vision.volume(t, titans) for t in titans)])[-5:]
+        seen, how = sorted(self._sights)[len(self._sights) // 2], ""
+        if waited > 1.5 and len(self._crowds) >= 5:     # the first pictures are older than the turn of the camera
+            self._stack = max(self._stack, crowd)
+        if not seen and waited > 1.5:
+            # One PC counted 0 in all of 372 titan forms: it seems that with low graphics settings the game draws no titans
+            # that far below, only the white diamond over each of them.
+            how = " (by their marks)"
+            if now - self._marks_at > .5:
+                near, self._marks_at = math.radians(self.c.get("titan_near_degrees", 38)), now
+                self._marks = (self._marks + [sum(self._direction(x, y)[1] > near for x, y in vision.titan_marks(frame))])[-3:]
+                if len(self._marks) >= 3:
+                    self._stack = max(self._stack, sorted(self._marks)[1])
+        share = self.c.get("titan_stack_share", .5)
+        enough = max(3, share * left) if left is not None else max(8, share * seen)
+        few = left is not None and left <= self.c.get("hunt_left", 8)
+        longest = self.c.get("titan_first_seconds", 10)
+        if seen >= 5 and not few and not self._combo_begun:
+            longest = max(longest, self.c.get("titan_stack_seconds", 15))
+        why = None
+        if waited >= self.c.get("titan_stack_least", 3):
+            if self._weak >= 5:     # about a second
+                why = "low health"
+            elif self._stack >= enough:
+                why = "stacked"
+            elif waited >= longest:
+                why = "waited long enough"
+        said = "%.0f of %s titans at the feet%s, %.0f in sight, health %s" % (
+            self._stack, "?" if left is None else left, how, seen, "?" if health is None else "%.0f %%" % (100 * health))
+        if why:
+            self._due = True
+            self.log.info("Colossal: the combo starts after %.1f s, %s: %s", waited, why, said)
+            log.save_frame(frame, "screen_titan", ext="jpg", keep=3)    # these go first into Send logs
+        elif now - self._stack_said >= 2.5:
+            self._stack_said = now
+            self.log.info("  waiting until the titans are stacked: %s", said)
+        return self._due
+
+    def _health(self, frame):
+        """How full the health bar is, 0..1, or None when something covers it. hud["health"] leaves out the ends and the dark
+        spots of the bar, so a full one is 87 to 97 % there. This one looks for the place where the red ends and the grey begins
+        (all saved pictures: a full bar 99.6 to 100 %, the lowest one 3 %)."""
+        H, W = frame.shape[:2]
+        bar = np.median(frame[round(.7885 * H):round(.7965 * H) + 1, round(.3445 * W):round(.6555 * W)], axis=0).astype(np.int16)
+        red = bar[:, 2] - bar[:, 1] >= 15       # filled: 24 and more, empty: 6 at most
+        edge = int(np.argmax(np.concatenate([[0], np.cumsum(np.where(red, 1, -1))])))
+        fits = (red[:edge].sum() + (~red[edge:]).sum()) / len(red)
+        dark = (bar.max(axis=1) <= 110).mean()  # the whole bar is dark, fire and flashes over it are not
+        return edge / len(red) if fits > .9 and dark > .9 and edge > .02 * len(red) else None
+
     def _titan_move(self, frame, now, crowd, wait=0):
         """The next move of the combo, over and over: as soon as one is ready and the last one is over (and at least wait
         seconds after it). True = pressed one."""
@@ -954,6 +1032,7 @@ class Combat:
                           "" if self.kills.left is None else ", %d left" % self.kills.left,
                           " (it doesn't look ready, tried anyway)" if blind else "")
             self._titan_moves += 1
+            self._combo_begun = True
         return True
 
     def _press_oldest(self, now):
