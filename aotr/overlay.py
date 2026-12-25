@@ -76,6 +76,7 @@ SAYS = [(re.compile(p), text, seconds) for p, text, seconds in (
     (r"mission over", "Mission over", 3),
     (r"clicked RETRY", "Pressing RETRY", 3),
     (r"RETRY pressed", "Waiting for the next mission", 6),
+    (r"heal: ", "Healing the injury", 3),
     (r"retry \d+ of \d+ is due|another difficulty or other", "Leaving to the menu", 5),
     (r"menu: page ", "In the menu", 2),
     (r"menu: back in the game", "Connected again", 3),
@@ -98,7 +99,7 @@ FIGHT = {"hover": "Looking down, waiting", "pull": "Grappling down to the titans
          "fly": "Flying to the titans", "move": "Flying to the titans", "explore": "Flying to the titans", "launch": "Boosting up",
          "boost": "Boosting", "backflip": "Backflip", "attack": "Attacking"}
 # ... or from the screen it is on (Runner.state)
-SCREEN = {"MISSION_END": "Mission over", "LOADING": "Loading the mission", "MENU": "In the menu"}
+SCREEN = {"MISSION_END": "Mission over", "LOADING": "Loading the mission", "MENU": "In the menu", "HEAL": "Healing the injury"}
 LOADS, NO_MISSION = "Waiting for the mission to load", "Waiting for a mission"
 
 

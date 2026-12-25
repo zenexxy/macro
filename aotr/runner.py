@@ -6,6 +6,7 @@ import time
 
 from . import capture, log, modifiers, rejoin, retries, rewards, vision
 from .combat import Combat
+from .heal import Heal
 from .inputs import RobloxNotInFront
 from .menu import Menu
 from .offline import Offline
@@ -51,6 +52,8 @@ class Runner:
         self._played = modifiers.played() or modifiers.chosen(cfg)     # difficulty and modifiers of the mission that is running
         self.offline = Offline(cfg, reader)
         self.menu = Menu(cfg, inp, safety, reader, self.offline)
+        self.heal = Heal(cfg, inp, safety, reader)
+        self._after_heal = "MISSION_END"    # where it goes on: RETRY, or LEAVE and through the menu
         self._menu_tries = 0
         self._fitted = False
         self._measured = False      # how fast pictures of this screen come, once for the log
@@ -126,6 +129,8 @@ class Runner:
             self._lost(frame)
         if self.state == "MENU":
             return self._through_menu(frame)
+        if self.state == "HEAL":
+            return self._healing(frame)
         if self.state == "IN_MISSION":
             # OCR takes seconds: while fighting, the screen check runs in the background
             # so the fight never waits for it
@@ -430,7 +435,7 @@ class Runner:
         if wait:
             self.safety.sleep(1.5)
             frame = self.cap.grab()
-        seen = [f for f in (frame, self._retry.pop("panel", None)) if f is not None]
+        seen = [f for f in (frame, self._retry.pop("panel", None), self._retry.pop("unhealed", None)) if f is not None]
         if seen:
             self.rewards.report(max(seen, key=lambda f: len(rewards.boxes(f))), self.runs, time.monotonic() - self.started_at)
 
@@ -469,9 +474,10 @@ class Runner:
                 else:
                     self.log.info("retry %d of %d is due -> LEAVE, back to the menu and into the same mission again", min(self.retries + 1, every), every)
                 self._count_retries(0)
-                self._menu_tries = 0
-                self.menu.begin()
-                self._enter("MENU")
+                if self.heal.wanted(self._whole_panel(frame)):
+                    self._heal_first("MENU")
+                else:
+                    self._leave()
                 return
         button = vision.end_screen(frame)
         if button and "panel" in r:
@@ -491,6 +497,8 @@ class Runner:
             self.safety.progress()
             self.safety.sleep(.2)
         elif button == "ready":
+            if not r["clicks"] and not r.get("healed") and self.heal.wanted(frame):
+                return self._heal_first("MISSION_END")
             if now - r["at"] > 3:  # it needs a moment to answer, and a second click would take it back
                 self._press_retry(frame, r)
             self.safety.sleep(.2)
@@ -506,6 +514,49 @@ class Runner:
                 r["clicks"] += 1
         else:
             self.safety.sleep(.1)
+
+    def _leave(self):
+        """LEAVE, and through the menu into the same mission again."""
+        self._menu_tries = 0
+        self.menu.begin()
+        self._enter("MENU")
+
+    def _whole_panel(self, frame):
+        """The mission was over by its text already: give the buttons of the end panel up to 2 s to fade in."""
+        for _ in range(8):
+            if vision.end_screen(frame):
+                break
+            self.safety.sleep(.25)
+            new = self.cap.grab()
+            frame = frame if new is None else new
+        return frame
+
+    def _heal_first(self, then):
+        """We are injured: HEAL (heal.py), then go on with RETRY or LEAVE."""
+        self._retry["healed"], self._after_heal = True, then
+        self.log.info("heal: we are injured")
+        self.heal.begin()
+        self._enter("HEAL")
+
+    def _healing(self, frame):
+        if capture.IS_WINDOWS and not capture.roblox_in_front(self.cap.hwnd):
+            self.heal.pause(1)
+            raise RobloxNotInFront()
+        r = self._retry
+        if "panel" in r and not self.heal.clicks and vision.end_screen(frame):
+            r["panel"] = r["unhealed"] = frame      # the rewards, before anything covers them
+        said = self.heal.step(frame)
+        self.safety.progress()
+        if said is None:
+            self.safety.sleep(.3)
+        elif said == "lost" and rejoin.possible():
+            self._late_rewards()
+            self._joins = 0
+            self._join_again()
+        elif self._after_heal == "MENU":
+            self._leave()
+        else:
+            self._enter("MISSION_END")      # it is counted already, so this only presses RETRY
 
     def _press_retry(self, frame, r):
         r["at"], r["clicks"] = time.monotonic(), r["clicks"] + 1

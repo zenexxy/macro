@@ -1,1 +1,1 @@
-New window: everything is easier to find and is saved right away. The macro no longer stops when there is a HEAL button after a mission.
+With an injury it presses HEAL after the mission, for a bit of gold, and then goes on.
