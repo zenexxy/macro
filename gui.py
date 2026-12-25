@@ -58,6 +58,8 @@ ACTIVITY = [(re.compile(p), text, level) for p, text, level in (
     (r"the new mission is loaded -> starting run (\d+)", r"Run \1 started", ""),
     (r"mission over: run (\d+)", r"Run \1 done", ""),
     (r"RETRY pressed \((\d+) of (\d+) until the menu\)", r"Retry \1 (at \2 it leaves to the menu)", ""),
+    (r"heal: the injury is healed", "Injury healed", ""),
+    (r"heal: it did not work", "The injury could not be healed, going on", "~"),
     (r"retry (\d+) of \d+ is due", r"Retry \1: leaving to the menu", ""),
     (r"another difficulty or other modifiers", "Another mission was chosen: leaving to the menu", ""),
     (r"menu: modifiers: ", "Not every modifier could be set, going on", "~"),
@@ -973,7 +975,7 @@ class App:
             from aotr.runner import ACTIVE_STATES
             waiting = not rn.cfg["mission"].get("auto_menus") and rn.state not in ACTIVE_STATES
             status = {"IN_MISSION": "Fighting", "MISSION_END": "Mission done", "LOADING": "Loading",
-                      "MENU": "In the menu"}.get(rn.state, "Waiting for a mission" if waiting else "Running")
+                      "MENU": "In the menu", "HEAL": "Healing"}.get(rn.state, "Waiting for a mission" if waiting else "Running")
             if rn.state == "MENU" and rn.menu.lost:
                 status = "Rejoining"
             elif rn.state == "IN_MISSION" and rn.combat.last_action in ("shift", "shifting"):

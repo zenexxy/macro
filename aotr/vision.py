@@ -1166,6 +1166,15 @@ def end_point(frame, point):
     return point[0], point[1] - (end_higher(frame) or 0)
 
 
+def heal_button(frame):
+    """Centre of the HEAL button below the end panel (only there with an injury, and then the panel stands higher), or None."""
+    up = end_higher(frame)
+    if not up:
+        return None
+    gold = float((_gold(frame, [.3064, .836 - up, .0872, .028]) > 0).mean())
+    return (.35, .8495 - up) if .7 < gold < .97 else None
+
+
 def end_screen(frame):
     """The panel after a mission, by colour only (1 ms, no OCR, which missed the buttons on some pictures).
     None = not there, "ready" = RETRY can be pressed, "starting" = it was pressed: green STARTING (4s).
