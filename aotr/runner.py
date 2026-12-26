@@ -18,6 +18,7 @@ from .start import Start
 # States the macro acts in when you set the mission up yourself (mission.auto_menus false)
 ACTIVE_STATES = {"IN_MISSION", "MISSION_END", "LOADING"}
 OUTSIDE = 3, 8      # a page outside the mission has to be read this often in a row, over this many seconds, to end a fight
+EMPTY = 5, 2, 15    # 0 spears have to be read this often in a row, over this many seconds, and later in the mission than this
 
 
 class Runner:
@@ -58,6 +59,8 @@ class Runner:
         self._fitted = False
         self._measured = False      # how fast pictures of this screen come, once for the log
         self._mission_since = None  # when this mission started
+        self._no_spears = None      # 0 spears are read since: [when, pictures in a row]
+        self._ran_out = False       # the spears ran out in this mission before the titan form
         self._joins = 0             # how often the game was opened anew in a row
 
     # ---------------------------------------------------------------------------
@@ -89,6 +92,7 @@ class Runner:
                     self.safety.sleep(1)
                     if self._mission_since is not None:
                         self._mission_since += 1    # a pause does not count
+                    self._no_spears = None
                     continue
                 except EmergencyStop:
                     raise
@@ -226,14 +230,42 @@ class Runner:
             self.safety.request_stop(said)
             self.safety.check()
 
+    def _watch_spears(self, frame):
+        """Did the thunder spears run out before the titan form? Such a mission is hardly ever done after
+        restart_no_spears_seconds (_too_long), also when dying brought them back: 355 missions, 2026-12-25.
+        In titan form 0 is read too, and so it is while a page of Roblox darkens the game, but then the white icons are still
+        counted. So only on the gear, and only when both ways to read them say 0."""
+        c, now = self.combat, time.monotonic()
+        if self._ran_out or self._mission_since is None or c._shifted:
+            return
+        times, seconds, begin = EMPTY
+        spears = c.last_hud.get("spears")
+        if spears is None or spears >= .06 or now - self._mission_since < begin or \
+                vision.player_form(frame, self.cfg) != "gear" or vision.spears_left(frame, self.cfg):
+            self._no_spears = None
+            return
+        self._no_spears = self._no_spears or [now, 0]
+        self._no_spears[1] += 1
+        if self._no_spears[1] >= times and now - self._no_spears[0] >= seconds:
+            self._ran_out = True
+            bar, left = c.last_hud.get("shift"), c.kills.left
+            self.log.info("the spears ran out after %.0f s (shift bar %s, %s titans left)", self._no_spears[0] - self._mission_since,
+                          "?" if bar is None else f"{bar:.0%}", "?" if left is None else left)
+
     def _too_long(self, frame):
         """The mission is not done after restart_minutes. Not while the bars are hidden or every titan is dead: then it
-        is just about to end. (But not hidden for more than a minute: then they can't be read, 2026-12-23 11:03.)"""
-        minutes = self.cfg["mission"].get("restart_minutes", 0)
+        is just about to end. (But not hidden for more than a minute: then they can't be read, 2026-12-23 11:03.)
+        After restart_no_spears_seconds already when the spears ran out before the titan form."""
+        mission = self.cfg["mission"]
+        minutes, early = mission.get("restart_minutes", 0), mission.get("restart_no_spears_seconds", 0)
         if not minutes or self._mission_since is None:
             return False
-        over = time.monotonic() - self._mission_since - 60 * minutes
-        if over < 0 or over < 60 and not vision.hud_visible(frame) or over < 30 and self.combat.kills.left == 0:
+        gone = time.monotonic() - self._mission_since
+        over = gone - 60 * minutes
+        if over < 0:
+            if not self._ran_out or not early or gone < early or not vision.hud_visible(frame) or self.combat.kills.left == 0:
+                return False
+        elif over < 60 and not vision.hud_visible(frame) or over < 30 and self.combat.kills.left == 0:
             return False
         if rejoin.possible():
             return True
@@ -245,9 +277,10 @@ class Runner:
         """There is no reset in the game: leave it, join again, and through the menu into the same mission."""
         if not capture.roblox_in_front(self.cap.hwnd):
             raise RobloxNotInFront()
-        k = self.combat.kills
-        self.log.warning("mission not done after %.1f minutes (%s titans killed) -> leaving the game and joining again",
-                         (time.monotonic() - self._mission_since) / 60, "?" if k.left is None else "%d of %d" % (k.done, k.all))
+        k, minutes = self.combat.kills, (time.monotonic() - self._mission_since) / 60
+        early = minutes < self.cfg["mission"].get("restart_minutes", 0)
+        self.log.warning("mission not done after %.1f minutes%s (%s titans killed) -> leaving the game and joining again", minutes,
+                         " and the spears had run out" if early else "", "?" if k.left is None else "%d of %d" % (k.done, k.all))
         log.save_frame(frame, "fail_too_long", ext="jpg", keep=20)
         self._joins = 0
         self._join_again()
@@ -365,6 +398,7 @@ class Runner:
         if self._too_long(frame):
             return self._restart(frame)
         result = self.combat.tick(frame)
+        self._watch_spears(frame)
         if self.combat.respawned:   # Shiganshina: died and back at the start, so find the gate again
             self.combat.respawned, self._calibrate_next, self._fresh = False, True, True
             self.combat._yaw = self.combat._pitch = 0.0
@@ -376,6 +410,7 @@ class Runner:
         """After RETRY the bars fade in while the game still loads. Start when bars, gear and OBJECTIVES have all been
         there for loaded_seconds (at START in a running mission: half a second)."""
         now, reloading = time.monotonic(), self._reloading is not None or self._ended
+        self._no_spears, self._ran_out = None, False
         # Not while the end panel is there: it flickers after the click on RETRY, and the red sky behind it looks like a full
         # health bar without gear. That was taken for a titan, and the mission counted twice (2026-12-24 20:47)
         if vision.player_form(frame, self.cfg) == "titan" and not reloading:

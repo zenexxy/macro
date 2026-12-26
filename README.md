@@ -44,7 +44,8 @@ The pages are on the left, and the status and the button START / STOP stay in si
 When Roblox loses the connection it presses Reconnect, selects slot A and goes back into the same mission
 (another slot: `rejoin_slot` in config.json).
 A mission that is not done in time (Outskirts 4 minutes, Breach 6) is restarted: it closes Roblox, opens the game again and goes the
-same way (Settings > Restart after).
+same way (Settings > Restart after). On Outskirts it does so after 3 minutes already when the thunder spears ran out before the titan form
+(`restart_no_spears_seconds` in config.json, 0 = off).
 With an injury (more damage taken, slower health) there is a HEAL button below the end panel: it heals that for a bit of gold and
 then goes on. To leave injuries alone, set `heal` to `false` in config.json.
 
