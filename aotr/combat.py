@@ -899,8 +899,9 @@ class Combat:
         due = self._titan_moves > 0 or self._combo_due(frame, now, titans, crowd)    # before the camera turns any further
         if self._hunt or self._far_off(now, titans):
             # The moves go on while it looks for the last ones and walks to them (until 2026-12-22 they stopped here for
-            # good when no titan was recognised). On the way to one that it sees it saves them a little.
-            wait = self.c.get("titan_walk_seconds", 8) if self._hunt and self._hunt["yaw"] is not None else 0
+            # good when no titan was recognised). On the way to one that it sees it saves them a little, until he is in reach.
+            going = self._hunt and self._hunt["yaw"] is not None and self._hunt["down"] < math.radians(self.c.get("titan_hit_degrees", 18))
+            wait = self.c.get("titan_going_seconds", 12) if going else 0
             if self._titan_move(frame, now, crowd, wait):
                 return "titan_attack"
             return self._walk_to_the_last(frame, now)
@@ -1066,15 +1067,17 @@ class Combat:
             and p["tries"] < 20 and vision.skill_ready(frame, self.cfg, int(p["key"]))
 
     # -- the last titans -------------------------------------------------------
-    def _far_titan(self, frame):
+    def _far_titan(self, frame, titan=False):
         """(yaw, pitch, height on the screen) of a titan to go to, looking about level, or None. Near ones by their
-        outline, far ones by the white diamond the game draws over them, which is visible through hills too."""
+        outline, far ones by the white diamond the game draws over them, which is visible through hills too.
+        titan = in titan form: also in the middle of the screen, because the one he walks to is right there."""
         seen = [(*self._direction(t.cx, t.cy), t.box[3]) for t in vision.find_titans(frame, self.cfg)
                 if not (.4 < t.cx < .6 and .44 < t.cy or .43 < t.cx < .57 and .38 < t.cy and t.box[3] < .1)]  # our own back
-        seen = seen or [(*self._direction(x, y), 0.0) for x, y in vision.titan_marks(frame)]
         h = self._hunt
+        off = lambda t: abs(math.atan2(math.sin(t[0] - h["yaw"]), math.cos(t[0] - h["yaw"])))
+        if not seen or titan and h["yaw"] is not None and min(map(off, seen)) >= math.radians(30):
+            seen = [(*self._direction(x, y), 0.0) for x, y in vision.titan_marks(frame, titan)]
         if h and h["yaw"] is not None:  # stay with the same one
-            off = lambda t: abs(math.atan2(math.sin(t[0] - h["yaw"]), math.cos(t[0] - h["yaw"])))
             seen = [t for t in seen if off(t) < math.radians(30)]
             return min(seen, key=off) if seen else None
         return max(seen, key=lambda t: (t[2], t[1])) if seen else None  # the nearest
@@ -1085,7 +1088,7 @@ class Combat:
         return self.c.get("hover", False) and self.c.get("hunt", True) and self._titan_moves >= 2 and not titans and left is not None \
             and 0 < left <= self.c.get("hunt_left", 8) and now - max(self._feet_at, self._move_at) > 3
 
-    def _look_for_it(self, frame, now, begin):
+    def _look_for_it(self, frame, now, begin, titan=False):
         """Look about level and turn around until a titan is found, then keep looking at it. Returns it, or None =
         not yet (this picture is used up)."""
         level = math.radians(self.c.get("hunt_degrees", 12))
@@ -1096,7 +1099,7 @@ class Combat:
             self._stop_moving()
             # the way back up cuts a look around short, so go on where the last one ended instead of starting over
             turns, best = self._looked[:2] if now - self._looked[2] < 10 else (0, None)
-            h = self._hunt = dict(since=now, turns=turns, best=best, yaw=None, seen=now)
+            h = self._hunt = dict(since=now, turns=turns, best=best, yaw=None, seen=now, down=0.0)
             if self._goal and now - self._goal[1] < 12 and self._goal[2] == self.kills.done:
                 h["yaw"] = self._goal[0]    # on to the same one, not back and forth between two
                 self._turn_to(h["yaw"])
@@ -1104,16 +1107,19 @@ class Combat:
             self._look_at_pitch(level)
             self.safety.sleep(.15)
             return None
-        t = self._far_titan(frame)
-        if t is not None and h["yaw"] is None and t[1] < math.radians(self.c.get("hunt_sure_degrees", 9)) and not self._all_around():
+        t = self._far_titan(frame, titan)
+        around = self._all_around() or titan and self.kills.left == 1   # the only one: no nearer one to look for
+        if t is not None and h["yaw"] is None and t[1] < math.radians(self.c.get("hunt_sure_degrees", 9)) and not around:
             # far away: maybe there is a nearer one in another direction (it flew back and forth between two)
             if h["best"] is None or t[1] > h["best"][1]:
                 h["best"] = t
             t = None
-        if t is None and h["best"] is not None and self._all_around():
+        if h["best"] is not None and around and (t is None or titan and t[1] < h["best"][1]):
             t, h["best"] = h["best"], None
         if t is None:
-            if h["yaw"] is not None and now - h["seen"] < 1.0:
+            # Colossal: the crosshair, his own head and the smoke hide the one he walks to for some seconds, so go on that way
+            hidden = titan and self._goal and self._goal[2] == self.kills.done
+            if h["yaw"] is not None and now - h["seen"] < (self.c.get("titan_lost_seconds", 4) if hidden else 1.0):
                 self.safety.sleep(.05)
                 return None
             h["yaw"] = None
@@ -1126,7 +1132,7 @@ class Combat:
             self.log.info("  there is one, %.0f degrees to the right and %.0f down%s", math.degrees(t[0] - self._yaw),
                           math.degrees(t[1]), "" if t[2] else " (only its mark)")
             log.save_frame(frame, "hunt", ext="jpg", keep=40)
-        h.update(yaw=t[0], seen=now, turns=0, best=None)
+        h.update(yaw=t[0], down=t[1], seen=now, turns=0, best=None)
         self._goal = t[0], now, self.kills.done
         self._turn_to(t[0])
         return t
@@ -1137,10 +1143,10 @@ class Combat:
 
     def _walk_to_the_last(self, frame, now):
         """Colossal: walk to the titan that is left, then fight as usual."""
-        t = self._look_for_it(frame, now, "Colossal")
+        t = self._look_for_it(frame, now, "Colossal", True)
         h = self._hunt
         if t is None:
-            if self._all_around():  # nobody: some steps ahead and look again
+            if self._all_around() and h["best"] is None:    # nobody: some steps ahead and look again
                 h["turns"] = 0
                 self._walk()
                 self.safety.sleep(1.5)
