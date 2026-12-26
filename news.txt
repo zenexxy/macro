@@ -1,1 +1,1 @@
-Titan form: finds the last titans that are far away and keeps walking to them.
+Rejoins after 3 minutes instead of 4 when the thunder spears ran out. Finds far titans in titan form.

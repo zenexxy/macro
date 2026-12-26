@@ -8,7 +8,8 @@
       "mission": {
         "map": "OUTSKIRTS",
         "mode": "SKIRMISH",
-        "restart_minutes": 4
+        "restart_minutes": 4,
+        "restart_no_spears_seconds": 180
       },
       "routes": {
         "Left, end right": {
@@ -67,7 +68,8 @@
       "mission": {
         "map": "SHIGANSHINA",
         "mode": "BREACH",
-        "restart_minutes": 6
+        "restart_minutes": 6,
+        "restart_no_spears_seconds": 0
       },
       "combat": {
         "shift_at_fraction": 0.9,
@@ -112,6 +114,8 @@
     "restart_minutes": 4,
     "place_id": 13379208636,
     "restart_comment": "A mission that is not done after restart_minutes: close Roblox, open the game place_id again, then the same way as after a lost connection. 0 = never. Remembered per macro.",
+    "restart_no_spears_seconds": 180,
+    "restart_no_spears_comment": "The same, but already after this many seconds when the thunder spears ran out before the titan form: such a mission is hardly ever done later. 0 = off. Also off when restart_minutes is 0, and the shorter of the two counts. Remembered per macro.",
     "heal": true,
     "heal_comment": "true = when there is a HEAL button below the end panel (an injury: more damage taken, slower health) it is healed for a bit of gold before RETRY or LEAVE. false = never.",
     "loaded_seconds": 2.0,
