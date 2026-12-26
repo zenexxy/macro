@@ -868,10 +868,12 @@ MARK_LEAST = .72
 MARK_SIZES = (.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5)     # how big it is depends on the screen and a bit on how far away he is
 
 
-def titan_marks(frame):
+def titan_marks(frame, middle=False):
     """[(x, y)] window fractions of those diamonds, the surest first. About 100 ms, so only for looking around.
     First the middle size over the whole picture, which finds all of them a bit, then the real size right there. (Until
-    2026-12-23 only the size of one screen was known, and on another one the last titans were in the picture unseen.)"""
+    2026-12-23 only the size of one screen was known, and on another one the last titans were in the picture unseen.)
+    middle = also where our own character and the crosshair number are (titan form, 480 pictures: 149 found there,
+    145 diamonds and 4 small outlines of titans)."""
     H, W = frame.shape[:2]
     y0, y1 = int(.075 * H), int(.76 * H)
     b, g, r = cv2.split(frame[y0:y1])
@@ -900,7 +902,7 @@ def titan_marks(frame):
         fx, fy = (x0 + at[0] + mw / 2) / W, (top + at[1] + mh / 2 + y0) / H
         if ring - inside < 30:
             continue
-        if fx > .8 and fy < .34 or .43 < fx < .57 and .47 < fy < .77:  # objectives; our own character and the crosshair number
+        if fx > .8 and fy < .34 or not middle and .43 < fx < .57 and .47 < fy < .77:  # objectives; our own character and the crosshair number
             continue
         out.append((fit, fx, fy))
     return [(x, y) for _, x, y in sorted(out, reverse=True)]

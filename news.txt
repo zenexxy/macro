@@ -1,1 +1,1 @@
-A flash of fire no longer makes the titan form start its combo all over again.
+Titan form: finds the last titans that are far away and keeps walking to them.
